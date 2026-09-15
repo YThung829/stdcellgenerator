@@ -107,6 +107,18 @@ data dir 是 308 KB。細節見 [`docs/opencode-state-spike.md`](docs/opencode-s
 * **[寫一條 constraint plugin](engine/AGENTS.md)** — `@constraint` 介面、`inst` 上所有
   可用的變數字典、`lgg` API。這份文件由引擎原始碼自動產生,不要手改。
 
+### 抽換求解引擎
+
+把 `engine/`(SMTCellUCSD)換成另一套 CP-SAT kernel,其他功能維持不變。兩份 plan
+各自可獨立執行,但共用一層 adapter:
+
+* **[Plan 1 — 製程架構 → 立體網頁](docs/plan-kernel-1-process-architecture.md)**
+  建立 `tools/kernel/` adapter 層,把 `tools/stack3d/` 改接到新 kernel。
+* **[Plan 2 — 繞線格子點 → 可填寫的 interface](docs/plan-kernel-2-routing-grid-ir.md)**
+  把 `tools/routing-ir/` 改接到新 kernel,讓製程工程師用填的交付新製程。
+
+**先動工的那一份要先做完 Plan 1 的 Phase 0(契約盤點)與 Phase 1(adapter 層)。**
+
 ## Repo 結構
 
 ```
@@ -115,5 +127,8 @@ engine/                     # SMTCellUCSD 2.0 就地演進
   src/cellgen/plugins/      #   constraint registry + loader + 五個掛點
   AGENTS.md                 #   自動產生的 constraint 撰寫指南
 services/api/               # FastAPI:沙盒、快照、opencode 代理、artifact
+tools/stack3d/              # 製程架構的立體剖析(單檔離線 HTML)
+tools/routing-ir/           # 繞線視角的製程描述(工程師填的那份表)
 docs/plan.md                # 開發計劃與進度
+docs/plan-kernel-*.md       # 抽換求解引擎的兩份交接計劃
 ```

@@ -54,6 +54,19 @@ async def lifespan(app: FastAPI):
     # Shares the store with the sandbox service: an artifact exported from a
     # workspace is what an experiment runs.
     app.state.experiments = ExperimentService(store)
+    # The agent-native platform (Action API, episodes, brains, local agent).
+    # Optional: the studio keeps working if its package is not installed.
+    app.state.platform = None
+    try:
+        from cellgen_platform.config import settings as platform_settings
+        from cellgen_platform.platform import Platform
+
+        app.state.platform = Platform(platform_settings, artifacts=service.list_artifacts)
+        logger.info(f"platform up: data={platform_settings.data_dir}")
+    except ImportError:
+        logger.info("cellgen_platform not installed; /api/platform disabled")
+    except Exception:
+        logger.exception("platform failed to start; /api/platform disabled")
     logger.info(f"API up: backend={backend.name} engine={settings.engine_src}")
 
     # Idle workspaces cost money on E2B and leak processes locally, and pausing
@@ -79,6 +92,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+try:
+    from cellgen_platform.router import router as platform_router
+
+    app.include_router(platform_router)
+except ImportError:  # pragma: no cover - optional package
+    pass
 
 
 def service(request: Request) -> SandboxService:

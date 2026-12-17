@@ -1,9 +1,50 @@
 @import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
 
-/* The engine is a solver: dense, monospaced readouts suit it better than a
-   marketing-weight type scale. */
+/* Design tokens for the platform pages.
+ *
+ * The palette borrows from layout viewers: the accents ARE the mask layers
+ * (M0 amber, M1 cyan, M2 magenta, diffusion green, poly red), so a colour on
+ * a chart means the same thing it means in the layout. Status colours reuse
+ * them: verified = diffusion green, failure = poly red. Everything else is a
+ * quiet graphite ramp so the layout drawing carries the page. */
 @theme {
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+
+  --color-ink-950: #12161b;
+  --color-ink-900: #171c22;
+  --color-ink-850: #1c222a;
+  --color-ink-800: #232a33;
+  --color-ink-700: #2f3843;
+  --color-ink-600: #3f4a57;
+  --color-ink-500: #5d6976;
+  --color-ink-400: #8590a0;
+  --color-ink-300: #aab3bf;
+  --color-ink-200: #cfd5dc;
+  --color-ink-100: #e8ebef;
+
+  --color-m0: #e3a83b;
+  --color-m1: #46b3d9;
+  --color-m2: #cf5f9e;
+  --color-diff: #5aa877;
+  --color-poly: #d9604c;
 }
 
 html, body, #root { height: 100%; }
+body { font-family: var(--font-sans); font-feature-settings: "tnum" 1; }
+
+:focus-visible { outline: 2px solid var(--color-m1); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* Thin scrollbars inside dense panels. */
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-700) transparent; }
+
+/* Wiki pages are prose: give them a readable measure. */
+.prose-page { max-width: 72ch; line-height: 1.6; }

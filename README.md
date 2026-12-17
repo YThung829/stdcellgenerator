@@ -98,6 +98,24 @@ data dir 是 308 KB。細節見 [`docs/opencode-state-spike.md`](docs/opencode-s
 
 ---
 
+## Agent-native P&R 平台（四個支柱）
+
+在開發區＋實驗區之外，新增一層讓人、雲端模型、地端模型共用的平台，目標是把地端模型練成繞線專家：
+
+| 支柱 | 在哪裡 |
+|---|---|
+| 資料收集器：唯一的 Action API，每一步都是可重播的事件 | `services/platform/cellgen_platform/service.py`、`actions.py` |
+| 顯式大腦：規則（法律）＋ACE 風格 playbook＋wiki＋案例，隨時可檢索 | `knowledge.py`，前端「知識庫」 |
+| 隱式大腦：動作效果預測器、SFT／DPO 資料集 | `predictor.py`、`datasets.py`，前端「訓練與評估」 |
+| RL 迴圈：context 層、推薦層、權重層（Agent Lightning adapter） | `agent.py`、`explore.py`、`rl/agl_agent.py` |
+
+* 前端新增：**Agent 工作台**、**Episodes**、**知識庫**、**訓練與評估**；實驗區新增「繞線參數掃描」與「Netlist → Layout」。
+* 地端 agent 用 Ollama 的 `qwen3:8b`；雲端模型透過 MCP（`cellgen_platform.mcp_server`）接入。
+* 系統分析與使用情境：[`docs/platform-system-analysis.md`](docs/platform-system-analysis.md)
+* 啟動與操作：[`docs/platform-runbook.md`](docs/platform-runbook.md)（`.\scripts\start-platform.ps1`）
+
+---
+
 ## 上手
 
 * **[部署與啟動](docs/deploy.md)** — 拉到自己環境要怎麼跑起來。有本機 opencode 就

@@ -1,0 +1,292 @@
+"""The local agent: an LLM that drives the Action API, informed by both brains.
+
+Talks to any OpenAI-compatible chat endpoint -- Ollama (``qwen3:8b`` by
+default), or Agent Lightning's API gateway during RL training (when
+``AGL_OPENAI_BASE_URL`` is set the agent uses it, which is the only change
+AGL needs). Every tool call goes through ``ActionService.execute`` with
+``operator="local_model"``; every message is stored in the dialogue layer.
+
+Each turn the agent is given:
+
+* the state summary (feature layer, as text),
+* the explicit brain's context: matching playbook entries and similar cases,
+* the implicit brain's ranking of candidate actions, with an epsilon chance
+  that the hint deliberately promotes an unranked/low-ranked action
+  (exploration -- the recommendation layer of the RL loop).
+
+``ScriptedPolicy`` is a deterministic, LLM-free policy with the same
+interface: used by tests, by the auto-explorer, and as the baseline in
+evaluation.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+
+import httpx
+from loguru import logger
+
+from cellgen_platform import actions as A
+
+SYSTEM_PROMPT = """You are a standard-cell layout expert operating a CP-SAT place-and-route engine through tools.
+You never move geometry yourself: you change the solver's model (pin transistors, mirror them, allow dummy
+diffusion breaks, change routing cost weights, relax or add constraint blocks) and then solve.
+
+How to work:
+1. Read the state (query_state) and the knowledge base (query_knowledge) before acting.
+2. Configuration actions (set_objective_weights, enable_dummy_slots, set_solver_option, set_hint, fix_instances,
+   enable_mirror, relax_rule, add_block) do not solve; follow them with a solving action.
+3. Solving actions: solve_full, solve_placement_only, route_with_placement (re-route on the current placement),
+   resolve_window (free one region, keep the rest).
+4. Lower objective is better. A step that loses feasibility or fails the verifier is a regression: undo it.
+5. Prefer strategies the playbook marks as verified. Avoid entries marked AVOID.
+6. When you cannot improve further, or after a few non-improving tries, call finish with an honest outcome.
+Keep reasoning short. Call one tool at a time."""
+
+
+@dataclass
+class AgentRun:
+    id: str
+    episode_id: str
+    model: str
+    status: str = "running"         # running | done | error | stopped
+    steps: int = 0
+    error: str = ""
+    started_at: float = field(default_factory=time.time)
+    finished_at: float | None = None
+    log: list[str] = field(default_factory=list)
+
+    def view(self) -> dict:
+        return {k: getattr(self, k) for k in ("id", "episode_id", "model", "status", "steps", "error",
+                                               "started_at", "finished_at")} | {"log": self.log[-50:]}
+
+
+class ChatClient:
+    """Minimal OpenAI-compatible client (httpx; no SDK dependency)."""
+
+    def __init__(self, base_url: str, model: str, api_key: str = "ollama", timeout: float = 600):
+        self.base_url = os.environ.get("AGL_OPENAI_BASE_URL") or base_url
+        self.model = model
+        self.api_key = os.environ.get("AGL_KEY") or api_key
+        self.timeout = timeout
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3) -> dict:
+        body = {"model": self.model, "messages": messages, "temperature": temperature, "stream": False}
+        if tools:
+            body["tools"] = tools
+        r = httpx.post(f"{self.base_url.rstrip('/')}/chat/completions", json=body, timeout=self.timeout,
+                       headers={"Authorization": f"Bearer {self.api_key}"})
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]
+
+    def complete(self, prompt: str) -> str:
+        return self.chat([{"role": "user", "content": prompt}]).get("content") or ""
+
+    def ping(self) -> dict:
+        """Reachability without loading a model: list models only."""
+        root = self.base_url.rstrip("/")
+        out = {"base_url": root, "model": self.model}
+        try:
+            r = httpx.get(f"{root}/models", timeout=5)
+            r.raise_for_status()
+            names = [m.get("id") for m in r.json().get("data", [])]
+            out.update(reachable=True, models=names, model_available=self.model in names)
+        except Exception as exc:
+            out.update(reachable=False, error=str(exc))
+        return out
+
+
+class ScriptedPolicy:
+    """A deterministic baseline: solve, then try the predictor's best moves, keep what helps."""
+
+    name = "scripted"
+
+    def __init__(self, max_tries: int = 4, rng: random.Random | None = None, epsilon: float = 0.0,
+                 operator: str = "local_model"):
+        self.max_tries = max_tries
+        self.rng = rng or random.Random(0)
+        self.epsilon = epsilon
+        self.operator = operator
+
+    def run(self, service, episode_id: str, predictor=None, on_step=None, should_stop=lambda: False) -> None:
+        op = self.operator
+        st = service.state(episode_id)
+        if not st["last_result"]:
+            service.execute(episode_id, "solve_full", {}, op)
+            on_step and on_step("solve_full")
+        tried = set()
+        for _ in range(self.max_tries):
+            if should_stop():
+                return
+            st = service.state(episode_id)
+            ranking = predictor.rank(st) if predictor else [{"action": a, "params": p} for a, p in A.CANDIDATES]
+            ranking = [r for r in ranking if (r["action"], json.dumps(r["params"], sort_keys=True)) not in tried
+                       and r["action"] != "solve_full"]
+            if not ranking:
+                break
+            pick = self.rng.choice(ranking) if self.rng.random() < self.epsilon else ranking[0]
+            tried.add((pick["action"], json.dumps(pick["params"], sort_keys=True)))
+            before = st["config"]
+            try:
+                out = service.execute(episode_id, pick["action"], pick["params"], op)
+                if not A.REGISTRY[pick["action"]].solves:
+                    out = service.execute(episode_id, "solve_full", {}, op)
+            except Exception as exc:
+                on_step and on_step(f"{pick['action']} rejected: {exc}")
+                continue
+            on_step and on_step(f"{pick['action']} {pick['params']} -> {out['result']['status']} "
+                                f"{out['result']['objective']}")
+            d = (out.get("result") or {}).get("delta") or {}
+            if d.get("feasibility_lost") or (d.get("objective") or 0) > 0:
+                # Undo: restore the previous knobs through actions (no back door).
+                _restore(service, episode_id, before, op)
+        best = service.state(episode_id)["best_result"]
+        ok = bool(best and best["verifier"].get("pass"))
+        service.execute(episode_id, "finish", {"outcome": "success" if ok else "abandoned",
+                                               "summary": f"scripted policy; best objective {best and best['objective']}"}, op)
+
+
+def _restore(service, episode_id: str, cfg: dict, op: str) -> None:
+    ov = cfg.get("overrides", {})
+    weights = {k: ov.get(k) for k in ("metal_cost", "via_cost", "virtual_edge_cost")}
+    defaults = {"metal_cost": 1, "via_cost": 3, "virtual_edge_cost": 5}
+    service.execute(episode_id, "set_objective_weights",
+                    {k: (v if v is not None else defaults[k]) for k, v in weights.items()}, op,
+                    note="undo regression")
+    if "insert_num_db" in ov:
+        service.execute(episode_id, "enable_dummy_slots", {"count": ov["insert_num_db"]}, op, note="undo")
+    for key in ("limit_m2_usage", "close_in_low_degree_net"):
+        if key in ov:
+            service.execute(episode_id, "set_solver_option", {"key": key, "value": ov[key]}, op, note="undo")
+
+
+class LocalAgent:
+    def __init__(self, service, knowledge, predictor, client: ChatClient, *,
+                 max_steps: int = 12, epsilon: float = 0.1, use_explicit: bool = True,
+                 use_implicit: bool = True):
+        self.service = service
+        self.knowledge = knowledge
+        self.predictor = predictor
+        self.client = client
+        self.max_steps = max_steps
+        self.epsilon = epsilon
+        self.use_explicit = use_explicit
+        self.use_implicit = use_implicit
+        self.tools = A.tool_schemas()
+
+    def brief(self, episode_id: str) -> str:
+        st = self.service.state(episode_id)
+        parts = [st["summary"]]
+        if self.use_explicit and self.knowledge is not None:
+            parts.append(self.knowledge.context_for_agent(st))
+        if self.use_implicit and self.predictor is not None and st["last_result"]:
+            ranking = [r for r in self.predictor.rank(st) if r["score"] is not None][:4]
+            if ranking:
+                if random.random() < self.epsilon:
+                    pick = random.choice(A.CANDIDATES)
+                    parts.append(f"Exploration this turn: consider {pick[0]} {json.dumps(pick[1])} even if unranked.")
+                parts.append("Effect predictor (expected relative objective change; negative is better):")
+                for r in ranking:
+                    parts.append(f"  {r['chain']}: {r['expected_rel_delta']:+.1%} "
+                                 f"(P feasible {r['p_feasible']}, {r['source']})"
+                                 if r["expected_rel_delta"] is not None else f"  {r['chain']}: unknown")
+        return "\n\n".join(parts)
+
+    def run(self, episode_id: str, task: str, run: AgentRun | None = None, should_stop=lambda: False) -> None:
+        svc = self.service
+        msgs = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": f"Task: {task}\n\nCurrent situation:\n{self.brief(episode_id)}"}]
+        for m in msgs:
+            svc.record_message(episode_id, m["role"], m["content"], model=self.client.model)
+        for step in range(self.max_steps):
+            if should_stop():
+                svc.close(episode_id, "abandoned", "stopped by user", "local_model")
+                return
+            reply = self.client.chat(msgs, self.tools)
+            content = _strip_think(reply.get("content") or "")
+            calls = reply.get("tool_calls") or []
+            svc.record_message(episode_id, "assistant", content, tool_calls=calls or None, model=self.client.model)
+            msgs.append({"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})})
+            if run:
+                run.steps = step + 1
+                run.log.append(f"assistant: {content[:200]}" + (f" [{len(calls)} tool call(s)]" if calls else ""))
+            if not calls:
+                if svc.episode(episode_id)["status"] == "open":
+                    msgs.append({"role": "user", "content": "Use a tool, or call finish if you are done."})
+                    svc.record_message(episode_id, "user", msgs[-1]["content"])
+                    continue
+                return
+            for call in calls:
+                fn = call.get("function", {})
+                name = fn.get("name", "")
+                try:
+                    args = fn.get("arguments") or {}
+                    args = json.loads(args) if isinstance(args, str) else args
+                    out = svc.execute(episode_id, name, args, "local_model", note=content[:500])
+                    payload = _compact(out)
+                    if (out.get("result") or {}).get("status"):
+                        payload["state"] = self.brief(episode_id)
+                except Exception as exc:
+                    payload = {"error": str(exc)[:800]}
+                text = json.dumps(payload, ensure_ascii=False, default=str)[:6000]
+                cid = call.get("id") or f"call_{uuid.uuid4().hex[:6]}"
+                msgs.append({"role": "tool", "tool_call_id": cid, "name": name, "content": text})
+                svc.record_message(episode_id, "tool", text, tool_call_id=cid, name=name)
+                if run:
+                    run.log.append(f"tool {name}: {text[:200]}")
+                if name == "finish" and "error" not in payload:
+                    return
+        svc.close(episode_id, "abandoned", f"step limit {self.max_steps} reached", "local_model")
+
+
+def _strip_think(text: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+
+
+def _compact(out: dict) -> dict:
+    if "response" in out:
+        return {"action": out["action"], "response": out["response"]}
+    res = out.get("result") or {}
+    return {"action": out["action"], "status": res.get("status"), "objective": res.get("objective"),
+            "delta": res.get("delta"), "verifier_pass": (res.get("verifier") or {}).get("pass"),
+            "error": res.get("error") or None} if res else {"action": out["action"], "ok": True}
+
+
+class AgentManager:
+    """Runs agents in background threads so the UI can watch them work."""
+
+    def __init__(self):
+        self.runs: dict[str, AgentRun] = {}
+        self._stop: dict[str, threading.Event] = {}
+
+    def start(self, episode_id: str, model: str, target) -> AgentRun:
+        run = AgentRun(id=f"ar_{uuid.uuid4().hex[:8]}", episode_id=episode_id, model=model)
+        stop = threading.Event()
+        self.runs[run.id] = run
+        self._stop[run.id] = stop
+
+        def body():
+            try:
+                target(run, stop.is_set)
+                run.status = "stopped" if stop.is_set() else "done"
+            except Exception as exc:
+                logger.exception(f"agent run {run.id} failed")
+                run.status, run.error = "error", str(exc)
+            finally:
+                run.finished_at = time.time()
+
+        threading.Thread(target=body, daemon=True, name=run.id).start()
+        return run
+
+    def stop(self, run_id: str) -> bool:
+        ev = self._stop.get(run_id)
+        if ev:
+            ev.set()
+        return bool(ev)

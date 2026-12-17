@@ -228,6 +228,7 @@ def run(
     flag_log_constraints: bool = False,
     plugin_dir: Path | str | None = None,
     repo_root: Path = REPO_ROOT,
+    cdl_file: Path | str | None = None,
 ) -> dict[str, str]:
     """Resolve the preset, generate configs, and solve each cell.
 
@@ -238,6 +239,12 @@ def run(
     log.
     """
     cfg = resolve_preset(preset, repo_root=repo_root)
+    if cdl_file is not None:
+        # A user-supplied netlist (e.g. a SPICE subckt uploaded to the
+        # platform) replaces the preset's; tech, grid and layers stay.
+        cfg.cdl_file = Path(cdl_file).resolve()
+        if not cfg.cdl_file.is_file():
+            raise FileNotFoundError(f"CDL netlist not found: {cfg.cdl_file}")
     cells = cells or cfg.cell_names
     if not cells:
         raise ValueError(
@@ -368,6 +375,8 @@ def _parse_args(argv=None):
                         "manifest.json). Without a manifest every plugin found runs.")
     p.add_argument("--flag-log-constraints", action="store_true",
                    help="Dump every CP-SAT constraint to constraint/<cell>.log (can exceed 500 MB).")
+    p.add_argument("--cdl", type=Path, default=None,
+                   help="Netlist (CDL/SPICE subckts) to use instead of the preset's.")
     p.add_argument("--list-cells", action="store_true",
                    help="Print the cells available in the preset's netlist and exit.")
     args = p.parse_args(argv)
@@ -387,6 +396,8 @@ def main(argv=None) -> int:
         from src.cellgen.io.cdl import scan_cdl
 
         cfg = resolve_preset(args.preset)
+        if args.cdl is not None:
+            cfg.cdl_file = args.cdl
         print("\n".join(scan_cdl(cfg.cdl_file)))
         return 0
 
@@ -397,6 +408,7 @@ def main(argv=None) -> int:
         overrides=args.override,
         flag_log_constraints=args.flag_log_constraints,
         plugin_dir=args.plugin_dir,
+        cdl_file=args.cdl,
     )
 
     failed = {c: s for c, s in results.items() if s != "ok"}

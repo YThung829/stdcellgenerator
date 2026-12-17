@@ -1,0 +1,532 @@
+"""ActionService: the one door every operator walks through.
+
+Web UI buttons, MCP tool calls (cloud teacher), the local agent and the
+auto-explorer all end up in ``ActionService.execute``. There is no other
+write path, which is what makes the platform a data collector: every step is
+an append-only event with the operator's identity, the action's version, the
+parameters, the model config it produced, and -- for solving actions -- the
+solver result, the verifier verdict and the delta against the previous best.
+
+State is never stored; it is folded from events (``state``). Replay re-runs
+the action events of an episode and compares metrics step by step.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from loguru import logger
+from pydantic import ValidationError
+
+from cellgen_platform import actions as A
+from cellgen_platform import features as F
+from cellgen_platform import verifier as V
+from cellgen_platform.blocks import BlockLibrary
+from cellgen_platform.db import Database, dumps, loads, now
+from cellgen_platform.modelconfig import ModelConfig
+from cellgen_platform.runner import SolverRunner
+
+OPERATORS = ("human", "cloud_model", "local_model", "auto_explore", "replay")
+SOLVED = {"OPTIMAL", "FEASIBLE"}
+
+
+class ServiceError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+class ActionService:
+    def __init__(self, db: Database, runner: SolverRunner, blocks: BlockLibrary, *,
+                 engine_src: Path, netlist_dir: Path, versions: dict,
+                 defaults: dict | None = None, drc_deck: str = ""):
+        self.db = db
+        self.runner = runner
+        self.blocks = blocks
+        self.engine_src = engine_src
+        self.netlist_dir = netlist_dir
+        self.versions = versions
+        self.defaults = defaults or {}
+        self.drc_deck = drc_deck
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        # Hooks: called with the episode id when an episode closes (ingest),
+        # and to answer the read-only queries that need the brains.
+        self.on_finish: list[Callable[[str], None]] = []
+        self.knowledge_query: Callable[[str, int, dict], dict] | None = None
+        self.effect_predictor: Callable[[dict, dict], list[dict]] | None = None
+        self.progress: dict[str, str] = {}
+
+    # ------------------------------------------------------------ episodes
+    def create_episode(self, *, task: str = "", operator: str = "human", goal: str = "",
+                       config: dict | None = None, split: str = "train",
+                       confidential: bool = False, parent_id: str | None = None,
+                       tags: list[str] | None = None) -> dict:
+        self._check_operator(operator)
+        base = {"time_limit": self.defaults.get("time_limit", 60), "seed": self.defaults.get("seed", 32)}
+        try:
+            cfg = ModelConfig(**{**base, **(config or {})})
+        except ValidationError as exc:
+            raise ServiceError(f"invalid config: {exc}") from exc
+        if cfg.netlist_id and not self.netlist_exists(cfg.netlist_id):
+            raise ServiceError(f"unknown netlist {cfg.netlist_id}")
+        if operator == "cloud_model" and confidential:
+            raise ServiceError("cloud models may not open episodes on confidential designs", 403)
+        if operator == "cloud_model" and cfg.netlist_id and self.netlist_meta(cfg.netlist_id).get("confidential"):
+            raise ServiceError("this netlist is confidential: not available to cloud models", 403)
+        eid = f"ep_{uuid.uuid4().hex[:10]}"
+        self.db.execute(
+            "INSERT INTO episodes (id, created_at, operator, task, goal, split, confidential,"
+            " initial_config, versions, parent_id, tags) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (eid, now(), operator, task, goal, split, int(confidential),
+             cfg.model_dump_json(), dumps({**self.versions, "actions": self.action_versions()}),
+             parent_id, dumps(tags or [])))
+        return self.episode(eid)
+
+    def episode(self, episode_id: str, *, full: bool = False) -> dict:
+        ep = self.db.one("SELECT * FROM episodes WHERE id=?", (episode_id,))
+        if ep is None:
+            raise ServiceError(f"no episode {episode_id}", 404)
+        ep = _decode_episode(ep)
+        if full:
+            ep["events"] = self.events(episode_id)
+            ep["messages"] = self.messages(episode_id)
+            ep["state"] = self.state(episode_id)
+        return ep
+
+    def list_episodes(self, limit: int = 200, status: str | None = None,
+                      operator: str | None = None) -> list[dict]:
+        sql = "SELECT e.*, (SELECT COUNT(*) FROM events v WHERE v.episode_id=e.id) AS steps," \
+              " (SELECT MIN(r.objective) FROM results r WHERE r.episode_id=e.id AND r.status IN ('OPTIMAL','FEASIBLE')) AS best_objective" \
+              " FROM episodes e"
+        cond, args = [], []
+        if status:
+            cond.append("e.status=?")
+            args.append(status)
+        if operator:
+            cond.append("e.operator=?")
+            args.append(operator)
+        if cond:
+            sql += " WHERE " + " AND ".join(cond)
+        sql += " ORDER BY e.created_at DESC LIMIT ?"
+        args.append(limit)
+        return [_decode_episode(r) for r in self.db.query(sql, args)]
+
+    def events(self, episode_id: str) -> list[dict]:
+        rows = self.db.query(
+            "SELECT v.*, r.status AS r_status, r.objective, r.walltime, r.metrics, r.delta,"
+            " r.verifier, r.artifacts FROM events v LEFT JOIN results r ON r.event_id=v.id"
+            " WHERE v.episode_id=? ORDER BY v.seq", (episode_id,))
+        out = []
+        for r in rows:
+            ev = {k: r[k] for k in ("id", "seq", "ts", "operator", "kind", "action", "action_version", "note")}
+            ev["params"] = loads(r["params"], {})
+            ev["config_after"] = loads(r["config_after"])
+            if r["r_status"] is not None:
+                ev["result"] = {"status": r["r_status"], "objective": r["objective"],
+                                "walltime": r["walltime"], "metrics": loads(r["metrics"], {}),
+                                "delta": loads(r["delta"], {}), "verifier": loads(r["verifier"], {}),
+                                "artifacts": loads(r["artifacts"], {})}
+            out.append(ev)
+        return out
+
+    def messages(self, episode_id: str) -> list[dict]:
+        rows = self.db.query("SELECT * FROM messages WHERE episode_id=? ORDER BY seq", (episode_id,))
+        for r in rows:
+            r["tool_calls"] = loads(r["tool_calls"])
+        return rows
+
+    # --------------------------------------------------------------- state
+    def state(self, episode_id: str) -> dict:
+        """Fold the events: the current config and the latest solution."""
+        ep = self.db.one("SELECT initial_config FROM episodes WHERE id=?", (episode_id,))
+        if ep is None:
+            raise ServiceError(f"no episode {episode_id}", 404)
+        cfg = loads(ep["initial_config"])
+        row = self.db.one("SELECT config_after FROM events WHERE episode_id=? AND config_after IS NOT NULL"
+                          " ORDER BY seq DESC LIMIT 1", (episode_id,))
+        if row:
+            cfg = loads(row["config_after"])
+        last = self._last_solve(episode_id)
+        best = self._best_solve(episode_id)
+        netlist = self._netlist_stats(cfg)
+        result_view = None
+        if last:
+            result_view = {**last, "layout_metrics": (last.get("layout") or {}).get("metrics")}
+        vector, named = F.featurize(cfg, result_view, netlist)
+        return {
+            "config": cfg, "last_result": _strip_layout(last), "best_result": _strip_layout(best),
+            "layout": (last or {}).get("layout"), "netlist": netlist,
+            "summary": F.summarize(cfg, result_view, netlist),
+            "features": named, "vector": vector, "feature_version": F.VERSION,
+        }
+
+    def _netlist_stats(self, cfg: dict) -> dict:
+        path = self._cdl_path(cfg)
+        return F.netlist_stats(str(path), cfg.get("cell", "")) if path else {}
+
+    def _cdl_path(self, cfg: dict) -> Path | None:
+        if cfg.get("netlist_id"):
+            return self.netlist_dir / f"{cfg['netlist_id']}.cdl"
+        try:
+            import importlib
+            run = importlib.import_module("src.cellgen.run")
+            return run.resolve_preset(cfg.get("preset", ""), repo_root=self.engine_src).cdl_file
+        except Exception:
+            return self.engine_src / "input" / "cdl" / "PROBE_2F4T.cdl"
+
+    def _solve_rows(self, episode_id: str, order: str, solved_only: bool) -> dict | None:
+        cond = " AND r.status IN ('OPTIMAL','FEASIBLE')" if solved_only else " AND r.status != 'QUERY'"
+        row = self.db.one(
+            "SELECT r.*, v.seq, v.action FROM results r JOIN events v ON v.id=r.event_id"
+            f" WHERE r.episode_id=?{cond} ORDER BY {order} LIMIT 1", (episode_id,))
+        if not row:
+            return None
+        return {"event_id": row["event_id"], "seq": row["seq"], "action": row["action"],
+                "status": row["status"], "objective": row["objective"], "walltime": row["walltime"],
+                "metrics": loads(row["metrics"], {}), "delta": loads(row["delta"], {}),
+                "verifier": loads(row["verifier"], {}), "artifacts": loads(row["artifacts"], {}),
+                "layout": loads(row["layout"])}
+
+    def _last_solve(self, episode_id):
+        return self._solve_rows(episode_id, "v.seq DESC", solved_only=False)
+
+    def _last_solved(self, episode_id):
+        return self._solve_rows(episode_id, "v.seq DESC", solved_only=True)
+
+    def _best_solve(self, episode_id):
+        return self._solve_rows(episode_id, "r.objective ASC", solved_only=True)
+
+    # ------------------------------------------------------------- execute
+    def execute(self, episode_id: str, action: str, params: dict | None = None,
+                operator: str = "human", note: str = "") -> dict:
+        self._check_operator(operator)
+        ep = self.episode(episode_id)
+        if ep["status"] != "open":
+            raise ServiceError(f"episode {episode_id} is {ep['status']}; open a new one", 409)
+        try:
+            adef = A.get(action)
+        except A.ActionError as exc:
+            raise ServiceError(str(exc)) from exc
+        try:
+            parsed = adef.params(**(params or {}))
+        except ValidationError as exc:
+            raise ServiceError(f"invalid parameters for {action}: {exc.errors(include_url=False)}") from exc
+
+        with self._episode_lock(episode_id):
+            if adef.readonly:
+                return self._query(ep, adef, parsed, operator, note)
+            st = self.state(episode_id)
+            cfg = ModelConfig(**st["config"])
+            last = self._last_solved(episode_id)
+            ctx = A.Context(
+                last_res=_path(last, "res"), last_var=_path(last, "var"),
+                last_layout=(last or {}).get("layout"),
+                resolve_block=self.blocks.resolve, resolve_netlist=self.netlist_exists)
+            try:
+                new_cfg = adef.apply(cfg, parsed, ctx)
+            except A.ActionError as exc:
+                # A failed precondition is still data: the agent tried it here.
+                self._append_event(episode_id, operator, "rejected", adef, parsed, None, str(exc))
+                raise ServiceError(str(exc), 422) from exc
+
+            event_id, seq = self._append_event(episode_id, operator, "action", adef, parsed,
+                                               new_cfg.model_dump(), note)
+            result = None
+            if adef.solves:
+                result = self._solve_and_record(episode_id, event_id, new_cfg, last)
+            if action == "finish":
+                self._close(episode_id, parsed.outcome, parsed.summary)
+        out = {"event_id": event_id, "seq": seq, "action": action, "version": adef.version,
+               "config": new_cfg.model_dump(), "result": result}
+        if action == "finish":
+            self._fire_finish(episode_id)
+        return out
+
+    def _solve_and_record(self, episode_id: str, event_id: int, cfg: ModelConfig,
+                          previous: dict | None) -> dict:
+        self.progress[episode_id] = f"solving {cfg.cell} (limit {cfg.time_limit}s)"
+        try:
+            outcome = self.runner.solve(cfg)
+        except Exception as exc:
+            # A crash is an outcome too: record it so the step is not left
+            # without a result (and so the failure is training data).
+            logger.exception(f"[{episode_id}] solve crashed")
+            from cellgen_platform.runner import SolveOutcome
+            outcome = SolveOutcome(run_id="", status="ERROR", ok=False, objective=None, walltime=None,
+                                   error=f"{type(exc).__name__}: {exc}")
+        finally:
+            self.progress.pop(episode_id, None)
+        layout = outcome.layout
+        verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck)
+        metrics = {**outcome.metrics, **((layout or {}).get("metrics") or {})}
+        metrics.pop("congestion", None)
+        delta = _delta(previous, outcome.status, outcome.objective, metrics)
+        self.db.execute(
+            "INSERT INTO results (event_id, episode_id, status, objective, walltime, metrics, delta,"
+            " verifier, artifacts, layout) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (event_id, episode_id, outcome.status, outcome.objective, outcome.walltime, dumps(metrics),
+             dumps(delta), dumps(verdict), dumps({**outcome.artifacts, "run_id": outcome.run_id}),
+             dumps(layout) if layout else None))
+        for gap in verdict.get("model_gaps", []):
+            self.db.execute("INSERT INTO model_gaps (ts, episode_id, event_id, kind, detail) VALUES (?,?,?,?,?)",
+                            (now(), episode_id, event_id, gap["kind"], gap["detail"]))
+        self._record_features(episode_id, event_id)
+        return {"status": outcome.status, "objective": outcome.objective, "walltime": outcome.walltime,
+                "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
+                "error": outcome.error[-1500:] if outcome.error else ""}
+
+    def _record_features(self, episode_id: str, event_id: int) -> None:
+        st = self.state(episode_id)
+        self.db.execute("INSERT OR REPLACE INTO features (event_id, episode_id, vector, summary, version)"
+                        " VALUES (?,?,?,?,?)",
+                        (event_id, episode_id, dumps(st["vector"]), st["summary"], F.VERSION))
+
+    def _query(self, ep: dict, adef: A.ActionDef, parsed, operator: str, note: str) -> dict:
+        eid = ep["id"]
+        if adef.name == "query_state":
+            st = self.state(eid)
+            response = {k: st[k] for k in ("config", "last_result", "best_result", "summary", "netlist")}
+            if st["layout"]:
+                response["placement"] = st["layout"]["placement"]
+        elif adef.name == "query_knowledge":
+            if self.knowledge_query is None:
+                response = {"hits": [], "note": "explicit brain not loaded"}
+            else:
+                st = self.state(eid)
+                response = self.knowledge_query(parsed.query, parsed.limit, st)
+        elif adef.name == "run_verifier":
+            last = self._last_solve(eid)
+            response = {"verifier": None, "note": "nothing solved yet"} if not last else {
+                "verifier": V.verify(last["status"], last.get("layout"), last["artifacts"], self.drc_deck)}
+        elif adef.name == "predict_effects":
+            st = self.state(eid)
+            if self.effect_predictor is None:
+                response = {"ranking": [], "note": "predictor not trained yet"}
+            else:
+                response = {"ranking": self.effect_predictor(st, {})}
+        else:  # pragma: no cover
+            raise ServiceError(f"unhandled query {adef.name}")
+        event_id, seq = self._append_event(eid, operator, "query", adef, parsed, None, note)
+        self.db.execute("INSERT INTO results (event_id, episode_id, status, metrics) VALUES (?,?,?,?)",
+                        (event_id, eid, "QUERY", dumps(_truncate(response))))
+        return {"event_id": event_id, "seq": seq, "action": adef.name, "version": adef.version,
+                "response": response}
+
+    def _append_event(self, episode_id: str, operator: str, kind: str, adef: A.ActionDef | None,
+                      parsed, config_after: dict | None, note: str = "") -> tuple[int, int]:
+        with self.db.transaction() as db:
+            seq = db.one("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM events WHERE episode_id=?",
+                         (episode_id,))["s"]
+            cur = db.execute(
+                "INSERT INTO events (episode_id, seq, ts, operator, kind, action, action_version, params,"
+                " config_after, note) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (episode_id, seq, now(), operator, kind, adef.name if adef else None,
+                 adef.version if adef else None,
+                 parsed.model_dump_json() if hasattr(parsed, "model_dump_json") else dumps(parsed or {}),
+                 dumps(config_after) if config_after is not None else None, note))
+            return cur.lastrowid, seq
+
+    # ------------------------------------------------------ human signals
+    def override(self, episode_id: str, rejected: dict, chosen: dict | None,
+                 operator: str = "human", note: str = "") -> dict:
+        """A human rejects what an agent proposed (and optionally does something else).
+
+        The most valuable data the platform collects: a (rejected, chosen)
+        pair from an expert, which becomes a DPO preference pair.
+        """
+        self._check_operator(operator)
+        self.episode(episode_id)
+        self._append_event(episode_id, operator, "override", None,
+                           {"rejected": rejected, "chosen": chosen}, None, note)
+        if chosen:
+            return self.execute(episode_id, chosen["action"], chosen.get("params") or {}, operator,
+                                note=f"override: {note}")
+        return {"overridden": True}
+
+    def note(self, episode_id: str, text: str, operator: str = "human") -> dict:
+        self.episode(episode_id)
+        eid, seq = self._append_event(episode_id, operator, "note", None, {}, None, text)
+        return {"event_id": eid, "seq": seq}
+
+    def take_over(self, episode_id: str, operator: str = "human") -> dict:
+        self.db.execute("UPDATE episodes SET tags=json_insert(tags, '$[#]', 'taken_over') WHERE id=?",
+                        (episode_id,))
+        return self.note(episode_id, "human took over from the agent", operator)
+
+    def record_message(self, episode_id: str, role: str, content: str = "", *,
+                       tool_calls: list | None = None, tool_call_id: str | None = None,
+                       name: str | None = None, model: str | None = None) -> None:
+        with self.db.transaction() as db:
+            seq = db.one("SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM messages WHERE episode_id=?",
+                         (episode_id,))["s"]
+            db.execute("INSERT INTO messages (episode_id, seq, ts, role, content, tool_calls, tool_call_id,"
+                       " name, model) VALUES (?,?,?,?,?,?,?,?,?)",
+                       (episode_id, seq, now(), role, content or "",
+                        dumps(tool_calls) if tool_calls else None, tool_call_id, name, model))
+
+    def close(self, episode_id: str, outcome: str, summary: str = "", operator: str = "human") -> dict:
+        """Close without going through the `finish` action (UI 'abandon', agent step limit)."""
+        ep = self.episode(episode_id)
+        if ep["status"] == "open":
+            self._append_event(episode_id, operator, "verdict", None, {"outcome": outcome}, None, summary)
+            self._close(episode_id, outcome, summary)
+            self._fire_finish(episode_id)
+        return self.episode(episode_id)
+
+    def relabel(self, episode_id: str, hindsight_goal: str) -> dict:
+        """Hindsight relabeling: record what the episode actually achieved."""
+        self.db.execute("UPDATE episodes SET hindsight_goal=? WHERE id=?", (hindsight_goal, episode_id))
+        return self.episode(episode_id)
+
+    def set_split(self, episode_id: str, split: str) -> dict:
+        if split not in ("train", "test"):
+            raise ServiceError("split must be train or test")
+        self.db.execute("UPDATE episodes SET split=? WHERE id=?", (split, episode_id))
+        return self.episode(episode_id)
+
+    def _close(self, episode_id: str, outcome: str, summary: str) -> None:
+        best = self._best_solve(episode_id)
+        verified = bool(best and best["verifier"].get("pass"))
+        status = outcome
+        if outcome == "success" and not verified:
+            # The verifier, not the operator, decides success.
+            status = "unverified"
+        self.db.execute("UPDATE episodes SET status=?, closed_at=?, outcome_note=?,"
+                        " hindsight_goal=CASE WHEN hindsight_goal='' THEN ? ELSE hindsight_goal END WHERE id=?",
+                        (status, now(), summary, summary, episode_id))
+
+    def _fire_finish(self, episode_id: str) -> None:
+        for hook in self.on_finish:
+            try:
+                hook(episode_id)
+            except Exception:
+                logger.exception(f"finish hook failed for {episode_id}")
+
+    # -------------------------------------------------------------- replay
+    def replay(self, episode_id: str, operator: str = "replay") -> dict:
+        """Re-run an episode's actions and compare each solve's status and objective.
+
+        Geometry is not compared: the engine does not reproduce layouts even
+        with a fixed seed (docs/solve-reproducibility.md), so replay checks the
+        metrics, which it does reproduce.
+        """
+        src = self.episode(episode_id)
+        events = [e for e in self.events(episode_id) if e["kind"] == "action" and e["action"] != "finish"]
+        new = self.create_episode(task=f"replay of {episode_id}", operator=operator,
+                                  config=src["initial_config"], parent_id=episode_id,
+                                  confidential=bool(src["confidential"]), tags=["replay"])
+        report = []
+        for ev in events:
+            try:
+                out = self.execute(new["id"], ev["action"], ev["params"], operator)
+                got = out.get("result") or {}
+            except ServiceError as exc:
+                got = {"status": "REJECTED", "error": str(exc)}
+            want = ev.get("result") or {}
+            same = (not want) or (want.get("status") == got.get("status")
+                                  and _close_enough(want.get("objective"), got.get("objective")))
+            report.append({"seq": ev["seq"], "action": ev["action"], "match": same,
+                           "original": {k: want.get(k) for k in ("status", "objective")},
+                           "replayed": {k: got.get(k) for k in ("status", "objective")}})
+        self.close(new["id"], "success" if all(r["match"] for r in report) else "abandoned",
+                   "replay", operator)
+        return {"replay_episode": new["id"], "steps": report,
+                "reproduced": all(r["match"] for r in report)}
+
+    # ------------------------------------------------------------ netlists
+    def save_netlist(self, text: str, name: str = "", confidential: bool = True) -> dict:
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        nid = f"nl_{digest[:10]}"
+        path = self.netlist_dir / f"{nid}.cdl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+        import re
+        cells = re.findall(r"^\.SUBCKT\s+(\S+)", text, re.MULTILINE | re.IGNORECASE)
+        if not cells:
+            path.unlink()
+            raise ServiceError("no .SUBCKT found in the netlist")
+        meta = {"id": nid, "name": name or cells[0], "sha256": digest, "cells": cells,
+                "confidential": confidential, "created_at": now()}
+        (self.netlist_dir / f"{nid}.json").write_text(dumps(meta), encoding="utf-8")
+        return meta
+
+    def netlist_exists(self, nid: str) -> bool:
+        return (self.netlist_dir / f"{nid}.cdl").is_file()
+
+    def netlist_meta(self, nid: str) -> dict:
+        p = self.netlist_dir / f"{nid}.json"
+        return loads(p.read_text(encoding="utf-8"), {}) if p.is_file() else {}
+
+    def list_netlists(self) -> list[dict]:
+        return sorted((loads(p.read_text(encoding="utf-8"), {}) for p in self.netlist_dir.glob("*.json")),
+                      key=lambda m: -m.get("created_at", 0))
+
+    # --------------------------------------------------------------- misc
+    @staticmethod
+    def action_versions() -> dict:
+        return {n: a.version for n, a in A.REGISTRY.items()}
+
+    def _episode_lock(self, episode_id: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(episode_id, threading.Lock())
+
+    @staticmethod
+    def _check_operator(operator: str) -> None:
+        if operator not in OPERATORS:
+            raise ServiceError(f"unknown operator {operator!r}; one of {OPERATORS}")
+
+
+# ------------------------------------------------------------------ helpers
+def _decode_episode(row: dict) -> dict:
+    row = dict(row)
+    row["initial_config"] = loads(row["initial_config"], {})
+    row["versions"] = loads(row["versions"], {})
+    row["tags"] = loads(row.get("tags"), [])
+    row["confidential"] = bool(row.get("confidential"))
+    return row
+
+
+def _path(result: dict | None, key: str) -> Path | None:
+    if not result:
+        return None
+    p = result.get("artifacts", {}).get(key)
+    return Path(p) if p and Path(p).is_file() else None
+
+
+def _strip_layout(r: dict | None) -> dict | None:
+    if r is None:
+        return None
+    return {k: v for k, v in r.items() if k != "layout"}
+
+
+def _delta(previous: dict | None, status: str, objective: float | None, metrics: dict) -> dict:
+    solved = status in SOLVED
+    if previous is None:
+        return {"baseline": True, "feasible": solved}
+    d: dict[str, Any] = {"baseline": False, "feasible": solved,
+                         "feasibility_lost": not solved, "vs_seq": previous.get("seq")}
+    if solved and objective is not None and previous.get("objective") is not None:
+        d["objective"] = round(objective - previous["objective"], 4)
+        d["objective_rel"] = round((objective - previous["objective"]) / max(abs(previous["objective"]), 1e-9), 4)
+    pm = previous.get("metrics") or {}
+    for key in ("via_count", "wirelength", "solve_seconds", "cell_width"):
+        if solved and key in metrics and key in pm:
+            d[key] = round(metrics[key] - pm[key], 4)
+    return d
+
+
+def _close_enough(a, b) -> bool:
+    if a is None or b is None:
+        return a == b
+    return abs(a - b) <= 1e-6 * max(1.0, abs(a))
+
+
+def _truncate(obj, limit: int = 20000):
+    s = dumps(obj)
+    return obj if len(s) <= limit else {"truncated": True, "preview": s[:limit]}

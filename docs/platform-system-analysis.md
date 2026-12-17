@@ -1,0 +1,294 @@
+# Agent-native P&R 平台：系統分析、模組安排與使用情境
+
+日期：2026-12-18　　分支：`claude/agent-native-platform`
+依據：《Agent-native P&R 平台設計規格》（使用者提供）＋本 repo 現況（CellGenerator Studio）。
+
+本文件回答三件事：
+
+1. 現有系統（開發區＋實驗區）要怎麼長成「四個支柱」的平台。
+2. 每個模組用什麼現成的開源元件、哪些必須自建、為什麼。
+3. 平台上會發生哪些使用情境（scenarios），每個情境經過哪些模組、留下什麼資料。
+
+---
+
+## 1. 現況盤點（不重寫的部分）
+
+| 既有元件 | 位置 | 在新平台中的角色 |
+|---|---|---|
+| CP-SAT 引擎（SMTCellUCSD 2.0） | `engine/` | **CP-SAT 核心**。同步 place & route，單一 CLI：`python -m src.cellgen.run` |
+| Constraint plugin 層（`@constraint`、5 個掛點、59 條 builtin 可停用） | `engine/src/cellgen/plugins/` | **積木**。開發區產生新積木，實驗區組合積木 |
+| 開發區（沙盒＋opencode） | `services/api`＋`apps/web` | 人與 agent 討論新製程架構、在沙盒寫積木、smoke 驗證、匯出 artifact |
+| 實驗區（批次 run） | `services/api/experiments.py`＋`services/worker` | 對一批 cell 跑 artifact，比 objective／walltime |
+| 製程架構 IR、routing-grid IR、stack3d | `tools/` | 製程描述（另一個 session 正在做積木覆蓋率實驗，本分支不動） |
+
+### 引擎已經提供、可以直接對應到 Action 的旋鈕
+
+實測引擎的 cell config（`engine/src/cellgen/archit/config.py`）後發現，規格書草案中的大多數 action 都**已經有對應的 CP-SAT 參數**，不必改引擎：
+
+| 規格書 action | 引擎旋鈕 | 備註 |
+|---|---|---|
+| `solve_full` | `max_time`、`seed`、`model_preset` | 一律帶時間上限＋固定 seed |
+| `set_objective_weights` | `metal_cost`、`via_cost`、`virtual_edge_cost`、`use_objective_set` | |
+| `enable_dummy_slots` | `insert_num_db`（diffusion break 數量上限） | dummy ＝ diffusion break |
+| `enable_mirror`／`set_hint`／`fix_instances` | `inject_placement = [(tran, x, y, flip)]` | flip 就是 mirror；x 用 `.res` 的物理座標 |
+| `resolve_window`（LNS） | 視窗外的電晶體用 `inject_placement` 固定，視窗內放開 | placement 層級的 LNS，第一版即可用 |
+| `relax_rule`／`add_constraint` | 停用 builtin、掛 plugin（積木） | 積木 ＝ plugin |
+| 「拿 placement 去跑繞線實驗」 | `enable_routing=false` 先解 placement，再把結果 inject 回去、換參數只解繞線 | 實驗區新功能 |
+| `rip_up_nets` | `inject_arc`／`inject_edge` 保留其他 net 的繞線 | 第一版：固定 placement 後整體重繞 |
+
+### 兩個必須正視的事實
+
+1. **版面幾何不可重現**（`docs/solve-reproducibility.md`）：同設定連跑四次，objective 相同但版面有三種。
+   → **重播的定義改為「指標可重現」**：重播 episode 時，逐步比對 status／objective，不比幾何。
+   每一步的完整結果（`.res`）仍存在結果層，所以「當時的版面」永遠查得到，不需要靠重算。
+2. **CP-SAT 每次都是重建模型**（subprocess per solve），沒有常駐的 model 物件。
+   → Agent 操作的「CP-SAT 模型」在平台中表示為一份**模型設定（ModelConfig）**：preset、cell、overrides、
+   積木組合、注入的 placement。每個 action 是對 ModelConfig 的一個純函式轉換＋（必要時）一次求解。
+   所以「狀態由事件重建」是自然成立的：把 action 依序套在初始 ModelConfig 上，就得到任何一步的設定。
+
+---
+
+## 2. 系統架構
+
+```
+                 ┌──────────── 操作者 ────────────┐
+   人（Web UI）   雲端強模型（MCP，老師）   地端 agent（Ollama qwen3:8b，學生）   自動探索
+        │               │                         │                          │
+        └───────────────┴──────────┬──────────────┴──────────────────────────┘
+                                   ▼
+                 Action API（唯一入口；Pydantic 定義、版本號、操作者身分）
+                    │                 │                    │
+                    ▼                 ▼                    ▼
+          ModelConfig 轉換       CP-SAT 核心（engine）    獨立驗證器
+          （純函式、可重播）     subprocess、時限、seed    status／結構檢查／KLayout DRC（有 deck 時）
+                    │                 │                    │
+                    └────────┬────────┴────────────────────┘
+                             ▼
+              Episode 資料庫（SQLite，append-only 事件）
+        原始層 │ 事件層 │ 結果層 │ 特徵層（DuckDB/Parquet 匯出）│ 對話層
+                             │
+             ┌───────────────┼──────────────────────┐
+             ▼               ▼                      ▼
+       顯式大腦            隱式大腦                 RL 迴圈
+   wiki＋playbook＋案例    動作效果預測器            Context 層（ACE 增量更新）
+   規則（DRC 法律）        SFT／DPO 資料集          推薦層（預測器＋ε 探索）
+   SQLite FTS5 檢索        Agent Lightning 介接     權重層（Agent Lightning，Linux＋GPU）
+             │               │                      │
+             └───────────────┴──────────┬───────────┘
+                                        ▼
+                              回饋給地端 agent 的 context 與權重
+```
+
+平台程式碼集中在新套件 **`services/platform/cellgen_platform/`**，以 FastAPI router 掛進既有的 API，
+不改動開發區、實驗區既有的行為。前端在 `apps/web` 新增分頁。
+
+---
+
+## 3. 模組清單與選型
+
+原則：**能用現成的就不自建**；自建的只有規格書明說沒有現成工具的部分（EDA 狀態特徵化、action 定義）與膠水層。
+
+| # | 模組 | 職責 | 選用元件 | 自建部分 | 階段 |
+|---|---|---|---|---|---|
+| M1 | **Action Registry** | 每個 action 的名稱、Pydantic 參數、版本、唯讀與否、對 ModelConfig 的轉換 | Pydantic v2（JSON Schema 直接當 tool schema） | action 定義本身 | 1 |
+| M2 | **Action Service** | 唯一入口：驗證參數 → 寫事件 → 執行 → 寫結果 → 算 Δ | FastAPI | 執行流程 | 1 |
+| M3 | **Solver Runner** | 在背景執行緒跑引擎，時限＋seed，可取消 | 既有 `cellgen_worker.executor.RunExecutor`（直接重用） | Windows 安全的取消 | 1 |
+| M4 | **結果解析器** | `.res` → placement、routing segment、via 數、各層線長 | — | 自建（引擎專屬格式） | 1 |
+| M5 | **獨立驗證器** | 結構化判定 episode 成敗 | KLayout（`klayout` 已是引擎依賴）＋DRC deck；Netgen（LVS，之後） | 驗證器介面＋內建結構檢查（短路、開路、越界） | 1 |
+| M6 | **Episode 資料庫** | 五層資料、append-only、由事件重建狀態、重播 | SQLite（標準庫，WAL 模式）；分析用 DuckDB 讀 Parquet 匯出 | schema 與重播器 | 1 |
+| M7 | **MCP Server** | 把 Action API 包成 MCP tools，給 Claude Code／opencode／雲端模型 | 官方 `mcp` Python SDK（FastMCP） | tool 轉接 | 1 |
+| M8 | **地端 Agent** | 讀顯式大腦＋預測器提示 → 呼叫 action → 迭代 | Ollama 的 OpenAI 相容端點（`/v1/chat/completions`）＋ `qwen3:8b` | agent loop、context 組裝 | 1 |
+| M9 | **LLM 追蹤** | 對話與 tool call 追蹤、匯出微調 | 對話層存成 OpenAI messages 格式；可選接 Langfuse（OTel） | — | 1 |
+| M10 | **顯式大腦：規則庫（法律）** | DRC 與 constraint 規則：每條 builtin／plugin 一頁，可查詢 | 由引擎 builtin registry 自動產生 | 產生器 | 2（本次先做） |
+| M11 | **顯式大腦：Playbook** | ACE 風格條目：條件 → 建議 → 有效／有害次數 → 證據 episode | ACE（ace-agent/ace）的 Generator／Reflector／Curator 機制；delta 更新、禁止整份重寫 | 本地實作（ACE 的程式碼綁特定 benchmark，借機制不借程式） | 2（本次先做） |
+| M12 | **顯式大腦：Wiki** | patterns／actions／cases 的 markdown 頁，人可編輯 | Karpathy LLM Wiki 目錄慣例；markdown 檔 | ingest／lint | 2（本次先做） |
+| M13 | **檢索** | 任何時候都能 retrieve 規則、playbook、wiki、案例 | SQLite FTS5（全文，零安裝）＋ numpy 餘弦相似度（案例特徵）；之後可換 pgvector | 索引器 | 2（本次先做） |
+| M14 | **反思／整理** | episode 結束後萃取教訓、增量更新計數 | 規則式 reflector（預設，不佔 GPU）＋可選 LLM reflector（Ollama） | 自建 | 2 |
+| M15 | **狀態特徵化** | 給 LLM 的文字摘要＋給模型的數值向量（電晶體數、net 數、各層線長、via、擁擠度格） | numpy | 自建（規格書指明無現成） | 1 |
+| M16 | **隱式大腦 #1：動作效果預測器** | (特徵, action, 參數) → 預測 Δobjective、成功機率 | scikit-learn（`HistGradientBoosting`，已是引擎依賴） | 訓練與推論包裝 | 3（本次先做骨架） |
+| M17 | **隱式大腦 #3：蒸餾資料集** | 成功軌跡 → SFT JSONL；成功／失敗對 → DPO JSONL | 格式對齊 TRL／LLaMA-Factory／Unsloth | 匯出器 | 3（本次先做匯出） |
+| M18 | **RL：Agent Lightning 介接** | 把地端 agent 變成 AGL rollout；reward ＝ 驗證器結果 | Microsoft Agent Lightning v1.0（Trainer＝verl＋vLLM，需 Linux＋GPU；API Gateway 代理模型呼叫並收集 token） | adapter：agent 讀 `AGL_OPENAI_BASE_URL`，任務集匯出 | 4（本次先做 adapter） |
+| M19 | **自動探索** | 擾動 cell／參數製造難題，用閒置算力系統性嘗試 action 組合 | — | 任務產生器＋排程 | 2 |
+| M20 | **評估** | 固定測試集；比較 純 agent ／＋顯式 ／＋兩個大腦 | — | 評估腳本 | 2 |
+| M21 | **前端** | 開發區、實驗區、Agent 工作台、Episode 重播、知識庫、訓練 | 既有 Vite＋React＋Tailwind＋TanStack Query；設計準則取自 Anthropic `frontend-design` skill | 頁面 | 1 |
+
+### 為什麼不選某些東西
+
+* **不用 Celery 跑 agent 的求解**：實驗區既有的 Celery 路徑需要 Redis，本機沒有。平台的 action 是互動式、一次一步，
+  用 API 程序內的執行緒池直接呼叫 `RunExecutor` 即可；批次實驗仍走既有 Celery 路徑。
+* **不在本機跑 Agent Lightning Trainer**：AGL v1.0 的 local runner 不支援原生 Windows，且 GRPO 更新需要 verl＋vLLM。
+  本次只做 adapter 與任務集匯出，訓練在 WSL2／Linux GPU 機器上跑（見 §6）。
+* **不直接微調大模型**：學生模型選 `qwen3:8b`（已在你的 Ollama），之後 SFT 用 Qwen3-8B 的 HF 權重＋Unsloth（單卡）。
+* **Langfuse 選用而非必要**：對話層本身已存成 OpenAI messages＋tool_calls 格式，可以直接拿去 SFT；
+  要做跨 session 的 trace 檢視時再起 Langfuse（需要 Docker／Postgres）。
+
+---
+
+## 4. 資料模型（Episode 資料庫）
+
+| 表 | 層 | 主要欄位 |
+|---|---|---|
+| `episodes` | 原始層 | `id`、`task`（初始請求）、`goal`、`hindsight_goal`、`operator`、`initial_config`（ModelConfig JSON）、`versions`（engine git、action 版本、constraint 模型、agent／prompt 版本）、`status`（open／success／abandoned／taken_over）、`split`（train／test） |
+| `events` | 事件層 | `episode_id`、`seq`、`ts`、`operator`、`kind`（action／message／verdict／override／note）、`action`、`action_version`、`params`、`config_after`（套用後的 ModelConfig） |
+| `results` | 結果層 | `event_id`、`status`、`objective`、`walltime`、`metrics`（via 數、各層線長…）、`delta`（相對上一個可行解）、`verifier`（JSON）、`artifacts`（res／png 路徑） |
+| `features` | 特徵層 | `event_id`、`vector`、`summary`（給 LLM 的文字）；可隨時由前三層重算 |
+| `messages` | 對話層 | `episode_id`、`seq`、`role`、`content`、`tool_calls`、`tool_call_id`、`model` |
+
+重播：取 episode 的 `initial_config` 與 action 事件序列，逐一重新套用與求解，比對每一步的 status 與 objective。
+
+---
+
+## 5. Action 清單（v1）
+
+| Action | 唯讀 | 對 ModelConfig 的影響 | 是否求解 |
+|---|---|---|---|
+| `load_cell` | | 選 preset／cell（或上傳的 SPICE／CDL netlist） | 否 |
+| `solve_full` | | 時限、seed | 是 |
+| `solve_placement_only` | | `enable_routing=false` | 是 |
+| `route_with_placement` | | 把目前解的 placement 全部 inject，換繞線參數 | 是 |
+| `resolve_window` | | 視窗外 inject 固定，視窗內放開（LNS） | 是 |
+| `set_hint`／`fix_instances`／`unfix_instances` | | 編輯 `inject_placement` | 否 |
+| `enable_mirror` | | 指定電晶體的 flip | 否 |
+| `enable_dummy_slots` | | `insert_num_db` | 否 |
+| `set_objective_weights` | | `metal_cost`、`via_cost`、`virtual_edge_cost` | 否 |
+| `set_solver_option` | | 白名單內的 speedup／routing 旗標 | 否 |
+| `relax_rule`／`restore_rule` | | 停用／恢復 builtin constraint | 否 |
+| `add_block`／`remove_block` | | 掛上／拿掉積木（plugin artifact） | 否 |
+| `query_state` | ✓ | — | 否 |
+| `query_knowledge` | ✓ | — | 否 |
+| `run_verifier` | ✓ | — | 否 |
+| `finish` | | 結束 episode，標記結果與 hindsight 目標 | 否 |
+
+設定類 action 不求解，讓 agent 能一次調好幾個旋鈕再解一次——求解是唯一昂貴的步驟。
+
+---
+
+## 6. 四個支柱怎麼落地
+
+### 支柱一：資料收集器
+所有入口（Web UI 按鈕、MCP tool、地端 agent、自動探索）最後都呼叫 `ActionService.execute(episode, action, params, operator)`。
+**不存在繞過它的路徑**：前端的平台頁面只打 `/api/platform/*`。人推翻 agent（`override` 事件）、失敗、放棄都照存。
+
+### 支柱二：顯式大腦
+* **規則（法律）**：引擎 59 條 builtin＋所有積木，各自一頁：做什麼、在哪個掛點、加了幾條 CP-SAT constraint、哪些 episode 停用過它、停用後的結果。
+* **Playbook**：`[pb-0042] 條件 → 建議 action ／ 有效 n 次、有害 m 次 ／ 適用版本 ／ 證據 episode`。
+  Reflector 在 episode 結束後比對每個 action 的 Δ，Curator 只做 `ADD` 或 `COUNT` 兩種 delta 操作；
+  有效次數未達門檻（預設 3）時狀態是 `candidate`，不會進入 agent 的 context。
+* **案例庫**：每個 episode 的最終特徵向量＋做了什麼＋效果；以餘弦相似度檢索。
+* **檢索**：`query_knowledge(text, cell?)` 同時查 FTS5（規則、playbook、wiki）與案例相似度，任何時候都能叫。
+* **Lint**：回到 episode 資料庫重算每條 playbook 的計數，對不上就標 `stale`；engine 版本變更時標「待驗證」。
+
+### 支柱三：隱式大腦
+* **動作效果預測器**：每次 action 都產生一筆 (特徵, action, 參數) → Δ 樣本；資料量足夠（預設 ≥ 30 筆）就能訓練，
+  agent 的 context 會出現「預測 `route_with_placement` 降低 objective 約 X」這類提示。
+* **蒸餾資料**：`/api/platform/datasets/sft`、`/dpo` 匯出 JSONL，格式直接給 TRL／LLaMA-Factory 用。
+  老師軌跡（`operator=cloud_model` 或 `human`）且驗證器通過 → SFT；同一任務的成功／失敗對 → DPO。
+
+### 支柱四：RL 迴圈
+| 層次 | 本次交付 |
+|---|---|
+| Context 層 | ✅ playbook 隨每個 episode 增量更新，下一次 agent 的 context 就變了 |
+| 推薦層 | ✅ 預測器排序候選 action；agent 設定 ε（預設 0.1）偶爾採非最佳建議 |
+| 權重層 | ✅ adapter：`cellgen_platform.rl.agl_agent` 讀 `AGL_OPENAI_BASE_URL` 把模型呼叫導向 AGL Gateway，episode 結束以驗證器 reward 回報；`/datasets/agl-tasks` 匯出任務集（JSON list）。訓練本身要在 Linux＋GPU 上跑 |
+
+**終極目標「專家自己調 placement 讓繞線乾淨好繞」** 在 action 空間中的意思是：
+agent 學會在 `solve_placement_only` 之後，用 `fix_instances`／`enable_mirror`／`resolve_window` 改 placement，
+再 `route_with_placement`，使 objective（線長＋via）下降、驗證器通過。這條路徑的每一步都已經是可記錄、可學習的 action。
+
+---
+
+## 7. 使用情境（Scenarios）
+
+每個情境寫明：誰、做什麼、經過哪些模組、留下什麼資料。
+
+### A. 開發區
+
+**S1　討論新製程架構並補積木**
+工程師在開發區與 agent（opencode）討論新製程（例如 CFET 的 MIV 規則）。Agent 在沙盒裡寫一個 `@constraint` 積木，跑 smoke。
+→ 開發區（既有）→ 匯出 artifact → 積木登錄到顯式大腦的規則庫（新頁面，標記「由開發區產生」）。
+**留下**：artifact、規則頁。
+
+**S2　組合既有積木**
+新製程的規則能由既有 builtin＋積木組出來：在平台建立 episode，`relax_rule` 停掉不適用的 builtin、`add_block` 掛上積木，`solve_full` 驗證。
+→ Action API → CP-SAT → 驗證器。**留下**：episode（積木組合 → 可行性），之後 reflector 會寫出「此組合在哪些 cell 可行」。
+
+**S3　組不出來就補積木**
+S2 的 episode 不可行或驗證器抓到違規 → 平台在 episode 上標記「模型缺口」（verifier 抓到但 CP-SAT 沒擋住）。
+工程師帶著這個缺口回到 S1 補積木。**留下**：缺口清單（規格書的「差異回饋」）。
+
+### B. 實驗區
+
+**S4　批次跑 artifact（既有）**
+挑 artifact＋一批 cell，各自求解，比 objective／walltime。
+
+**S5　拿 placement 跑各種繞線參數**
+從某個 episode 或 run 的解取出 placement，固定住，掃 `via_cost`／`metal_cost`／`limit_m2_usage` 等參數只重繞。
+→ `solve_placement_only` → 多個 `route_with_placement`。**留下**：每組參數一筆結果，成為預測器的樣本。
+
+**S6　SPICE netlist → layout**
+上傳一份 SPICE／CDL subckt，平台存成 netlist 檔，`load_cell` 指向它，`solve_full` 產生版面。
+→ **留下**：原始層記錄 netlist 的 hash（客戶設計只存 hash＋特徵）。
+
+### C. Agent 工作台（地端模型）
+
+**S7　地端 agent 解一顆 cell**
+使用者在工作台輸入「把 AOI21_X1 的線長再壓低」。Agent（qwen3:8b）先 `query_knowledge`、`query_state`，
+依 playbook 與預測器提示選 action，迭代直到改善或達步數上限，最後 `finish`。
+→ 每個 tool call 都是 Action API 事件；推理與對話進對話層。
+
+**S8　人推翻 agent**
+使用者看到 agent 建議 `enable_dummy_slots`，判斷不對，改成 `enable_mirror`。平台記一筆 `override` 事件。
+→ 這是最有價值的專家資料：DPO 的（被拒、被選）對。
+
+**S9　人接手**
+Agent 卡住，使用者在同一個 episode 繼續手動操作（UI 按鈕同樣是 action），episode 結果標為 `taken_over`。
+
+### D. 雲端老師
+
+**S10　Claude Code 透過 MCP 解題（老師軌跡）**
+在 Claude Code 設定平台的 MCP server，讓雲端模型在**開源／合成**設計上解題，`operator=cloud_model`。
+→ 驗證器通過的軌跡進 SFT 資料集。平台在 MCP 層拒絕對標為 `confidential` 的設計開 episode。
+
+### E. 自我強化
+
+**S11　自動探索（冷啟動）**
+閒置時，探索器對既有 cell 做擾動（縮時限、`insert_num_db=0`、停用 speedup、改成本權重），隨機或依預測器挑 action 組合，
+`operator=auto_explore`。**留下**：大量 (state, action, Δ) 樣本與失敗例。
+
+**S12　Ingest：episode 結束 → 知識更新**
+每個 episode 結束自動跑 reflector／curator：更新 playbook 計數、新增案例、規則頁的統計。下一個 agent 立刻看得到。
+
+**S13　Lint：知識體檢**
+定期（或按鈕）重算 playbook 計數、找矛盾條目、標出因 engine 版本變更而待驗證的條目。
+
+**S14　隨時檢索知識**
+人在知識庫頁、agent 用 `query_knowledge`、Claude Code 用 MCP：查「M2 擁擠時 mirror 有沒有用」→ 回傳規則、playbook、相似案例。
+
+**S15　訓練預測器**
+樣本數過門檻後，按下「訓練」產生新版預測器（帶版本號），agent 的 context 自動改用新版本。
+
+**S16　匯出蒸餾資料並微調學生模型**
+匯出 SFT／DPO JSONL → 在 GPU 機器上用 Unsloth／TRL 微調 Qwen3-8B → 匯成 GGUF → `ollama create` 新模型 → 平台設定切換模型名。
+
+**S17　Agent Lightning RL**
+匯出任務集 → Linux 機器上 `agl-server`＋`agl-controller`＋trainer，rollout 跑的就是平台的地端 agent（模型呼叫走 AGL Gateway）；
+reward ＝ 驗證器結果＋Δobjective。
+
+**S18　固定測試集評估**
+把一組 episode 任務標為 `test`（不進訓練資料），定期跑「純 agent／＋顯式大腦／＋兩個大腦」三種設定，比通過率、平均步數、每步改善量。
+
+**S19　重播與稽核**
+任選一個 episode 重播：逐步比 status／objective，確認資料庫可以重現結果；版本不同時顯示差異。
+
+---
+
+## 8. 部署與限制
+
+* 全部元件：Python 3.11＋（引擎要求）、Node 24；SQLite／DuckDB 為檔案型，零服務安裝。
+* Ollama：`http://localhost:11434`，模型 `qwen3:8b`（設定 `CELLGEN_AGENT_MODEL` 可換）。
+* 客戶設計：episode 可標 `confidential`；MCP（雲端）入口拒絕操作；資料集匯出預設排除。
+* 已知限制：
+  * placement 注入是 transistor 層級，`resolve_window` 只放開 placement；繞線一律在求解時整體重算。
+  * 驗證器目前做 CP-SAT 狀態＋結構檢查（開路、越界、層數）；**KLayout DRC 需要一份製程 DRC deck**（設定 `CELLGEN_DRC_DECK`），
+    沒有 deck 時驗證器明確回報 `drc: not_configured`，不會假裝通過。
+  * 引擎目前沒輸出 GDS（`gds/` 為空），DRC 要先接 GDS 輸出。

@@ -1,7 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Experiments } from './experiments/Experiments'
 import { OpencodeFrame } from './OpencodeFrame'
+import { Episodes } from './platform/Episodes'
+import { Knowledge } from './platform/Knowledge'
+import { NetlistToLayout, RoutingSweep } from './platform/Lab'
+import { Training } from './platform/Training'
+import { SubTabs } from './platform/ui'
+import { Workbench } from './platform/Workbench'
 import { SandboxBar } from './SandboxBar'
 import { Sidebar } from './Sidebar'
 import { useSandbox } from './useSandbox'
@@ -18,34 +24,82 @@ const queryClient = new QueryClient({
   },
 })
 
-type Tab = 'develop' | 'experiment'
+type Tab = 'develop' | 'experiment' | 'workbench' | 'episodes' | 'knowledge' | 'training'
+
+const TABS: [Tab, string][] = [
+  ['develop', '開發區'],
+  ['experiment', '實驗區'],
+  ['workbench', 'Agent 工作台'],
+  ['episodes', 'Episodes'],
+  ['knowledge', '知識庫'],
+  ['training', '訓練與評估'],
+]
 
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   return (
-    <div className="flex items-center gap-1">
-      {([['develop', '開發區'], ['experiment', '實驗區']] as const).map(
-        ([key, label]) => (
+    <nav className="flex items-center gap-1">
+      {TABS.map(([key, label], i) => (
+        <span key={key} className="flex items-center">
+          {/* The first two are the studio; the rest are the platform's. */}
+          {i === 2 && <span className="mx-2 h-4 w-px bg-slate-700" />}
           <button
-            key={key}
             onClick={() => onChange(key)}
             className={`rounded px-2.5 py-1 text-xs font-medium transition ${
-              tab === key
-                ? 'bg-slate-800 text-slate-100'
-                : 'text-slate-500 hover:text-slate-300'
+              tab === key ? 'bg-slate-800 text-slate-100' : 'text-slate-500 hover:text-slate-300'
             }`}
           >
             {label}
           </button>
-        ))}
+        </span>
+      ))}
+    </nav>
+  )
+}
+
+/** `#/workbench/ep_x` survives a reload; the tab and episode live in the hash. */
+function useHashRoute(): [Tab, string | null, (t: Tab, ep?: string | null) => void] {
+  const parse = () => {
+    const [, t, ep] = window.location.hash.split('/')
+    const tab = (TABS.find(([k]) => k === t)?.[0] ?? 'develop') as Tab
+    return { tab, ep: ep || null }
+  }
+  const [route, setRoute] = useState(parse)
+  useEffect(() => {
+    const on = () => setRoute(parse())
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const go = (t: Tab, ep?: string | null) => {
+    const e = ep === undefined ? (t === 'workbench' ? route.ep : null) : ep
+    window.location.hash = `/${t}${e ? `/${e}` : ''}`
+  }
+  return [route.tab, route.ep, go]
+}
+
+function ExperimentZone({ openEpisode }: { openEpisode: (id: string) => void }) {
+  const [sub, setSub] = useState<'batch' | 'sweep' | 'netlist'>('batch')
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-ink-950">
+      <div className="px-4 pt-2">
+        <SubTabs value={sub} onChange={setSub} items={[
+          ['batch', '批次實驗（artifact × cells）'], ['sweep', '繞線參數掃描（固定 placement）'], ['netlist', 'Netlist → Layout'],
+        ]} />
+      </div>
+      <div className="min-h-0 flex-1">
+        {sub === 'batch' && <div className="flex h-full bg-slate-950"><Experiments /></div>}
+        {sub === 'sweep' && <RoutingSweep onOpen={openEpisode} />}
+        {sub === 'netlist' && <NetlistToLayout onOpen={openEpisode} />}
+      </div>
     </div>
   )
 }
 
 function Studio() {
-  const [tab, setTab] = useState<Tab>('develop')
+  const [tab, episodeId, go] = useHashRoute()
   const { sandbox, phase, backend, error, actions } = useSandbox()
   const busy = actions.ensure.isPending || actions.resume.isPending
     || actions.pause.isPending || actions.rebuild.isPending
+  const openEpisode = (id: string | null) => go('workbench', id)
 
   return (
     <div className="flex h-full flex-col bg-slate-950 text-slate-200">
@@ -57,7 +111,7 @@ function Studio() {
         onPause={() => actions.pause.mutate()}
         onResume={() => actions.resume.mutate()}
         onRebuild={() => actions.rebuild.mutate()}
-        tabs={<Tabs tab={tab} onChange={setTab} />}
+        tabs={<Tabs tab={tab} onChange={(t) => go(t)} />}
         // The sandbox controls belong to the development area; showing them
         // beside an experiment would invite pausing the workspace by mistake.
         showSandboxControls={tab === 'develop'}
@@ -70,15 +124,22 @@ function Studio() {
         </p>
       )}
 
-      {tab === 'develop' ? (
+      {tab === 'develop' && (
         <div className="flex min-h-0 flex-1">
           <main className="min-w-0 flex-1">
             <OpencodeFrame url={sandbox?.proxy_url} phase={phase} />
           </main>
           <Sidebar ready={phase === 'ready'} lastSmoke={sandbox?.last_smoke} />
         </div>
-      ) : (
-        <Experiments />
+      )}
+      {tab === 'experiment' && <ExperimentZone openEpisode={(id) => openEpisode(id)} />}
+      {tab !== 'develop' && tab !== 'experiment' && (
+        <div className="min-h-0 flex-1 bg-ink-950 text-ink-200">
+          {tab === 'workbench' && <Workbench episodeId={episodeId} onOpen={openEpisode} />}
+          {tab === 'episodes' && <Episodes onOpen={(id) => openEpisode(id)} />}
+          {tab === 'knowledge' && <Knowledge />}
+          {tab === 'training' && <Training />}
+        </div>
       )}
     </div>
   )

@@ -29,3 +29,8 @@ scratch/
 # stack3d: binary GDS is a build product; the committed artifact is the
 # plain-text .gdstxt beside it (see tools/stack3d/gdstext.py).
 tools/stack3d/data/solved/*/*.gds
+
+# Agent-native platform: episode database, wiki, models, exports, solver runs
+data/platform/
+.scratch/
+.scratch_*.log

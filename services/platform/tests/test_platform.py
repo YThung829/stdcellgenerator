@@ -1,0 +1,302 @@
+import json
+
+import pytest
+
+from cellgen_platform import datasets as D
+from cellgen_platform.layout import parse_res, placement_injection
+from cellgen_platform.service import ServiceError
+from tests.conftest import RES, VAR
+
+
+def new(svc, **kw):
+    return svc.create_episode(task="t", config={"cell": "INV_X1", **kw.pop("config", {})}, **kw)["id"]
+
+
+# ------------------------------------------------------------------ parsing
+def test_res_parser_reads_every_section():
+    lay = parse_res(RES.format(obj=1021.0, flip="NF"))
+    assert lay["objective"] == 1021.0
+    assert [p["name"] for p in lay["placement"]] == ["MM0S0", "MM1S0"]
+    assert lay["pins"] == ["I", "ZN"]
+    assert len(lay["segments"]) == 5
+    m = lay["metrics"]
+    assert m["via_count"] == 2 and m["top_layer_used"] == 2 and m["wirelength_by_layer"]["M1"] == 75.0
+
+
+def test_placement_injection_uses_res_x_and_var_row(tmp_path):
+    res, var = tmp_path / "a.res", tmp_path / "a.var"
+    res.write_text(RES.format(obj=1.0, flip="NF"))
+    var.write_text(VAR)
+    assert placement_injection(res, var) == [["MM0S0", 45.0, 0, False], ["MM1S0", 45.0, 2, False]]
+
+
+# ------------------------------------------------------------ action service
+def test_every_step_is_an_event_with_operator_and_version(svc):
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "set_objective_weights", {"via_cost": 1}, operator="local_model")
+    out = svc.execute(eid, "solve_full", {}, operator="local_model")
+    assert out["result"]["delta"]["objective"] == -20.0
+    evs = svc.events(eid)
+    assert [e["seq"] for e in evs] == [1, 2, 3]
+    assert [e["operator"] for e in evs] == ["human", "local_model", "local_model"]
+    assert all(e["action_version"] == 1 for e in evs)
+
+
+def test_state_is_folded_from_events(svc):
+    eid = new(svc)
+    svc.execute(eid, "enable_dummy_slots", {"count": 2})
+    svc.execute(eid, "relax_rule", {"rule_id": "placement.diffusion_alignment"})
+    cfg = svc.state(eid)["config"]
+    assert cfg["overrides"]["insert_num_db"] == 2
+    assert cfg["disabled_builtins"] == ["placement.diffusion_alignment"]
+
+
+def test_bad_params_and_unknown_actions_are_refused(svc):
+    eid = new(svc)
+    with pytest.raises(ServiceError):
+        svc.execute(eid, "enable_dummy_slots", {"count": 99})
+    with pytest.raises(ServiceError):
+        svc.execute(eid, "move_polygon", {})
+
+
+def test_failed_precondition_is_recorded_as_data(svc):
+    eid = new(svc)
+    with pytest.raises(ServiceError) as exc:
+        svc.execute(eid, "route_with_placement", {})
+    assert exc.value.status == 422
+    assert svc.events(eid)[-1]["kind"] == "rejected"
+
+
+def test_route_with_placement_pins_the_solved_placement(svc, platform):
+    eid = new(svc)
+    svc.execute(eid, "solve_placement_only", {})
+    assert platform.runner.calls[-1].enable_routing is False
+    svc.execute(eid, "route_with_placement", {})
+    cfg = platform.runner.calls[-1]
+    assert cfg.enable_routing and cfg.pinned == {"MM0S0": [45.0, 0, False], "MM1S0": [45.0, 2, False]}
+    assert "inject_placement=" in " ".join(cfg.engine_overrides())
+
+
+def test_resolve_window_frees_only_the_window(svc, platform):
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    # Both transistors sit at x=45: a window around them pins nothing.
+    svc.execute(eid, "resolve_window", {"x_min": 0, "x_max": 50})
+    assert platform.runner.calls[-1].pinned == {}
+    with pytest.raises(ServiceError):
+        svc.execute(eid, "resolve_window", {"x_min": 200, "x_max": 300})
+
+
+def test_infeasible_step_is_a_regression_and_the_verifier_decides_success(svc):
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "set_objective_weights", {"metal_cost": 9})
+    out = svc.execute(eid, "solve_full", {})
+    assert out["result"]["status"] == "INFEASIBLE" and out["result"]["delta"]["feasibility_lost"]
+    svc.execute(eid, "finish", {"outcome": "success", "summary": "done"})
+    # The best solve passed verification, so success stands.
+    assert svc.episode(eid)["status"] == "success"
+
+
+def test_success_without_a_verified_solution_is_unverified(svc):
+    eid = new(svc)
+    svc.execute(eid, "finish", {"outcome": "success"})
+    assert svc.episode(eid)["status"] == "unverified"
+
+
+def test_closed_episodes_refuse_actions(svc):
+    eid = new(svc)
+    svc.close(eid, "abandoned")
+    with pytest.raises(ServiceError) as exc:
+        svc.execute(eid, "solve_full", {})
+    assert exc.value.status == 409
+
+
+def test_cloud_models_cannot_touch_confidential_designs(svc):
+    with pytest.raises(ServiceError) as exc:
+        svc.create_episode(task="x", operator="cloud_model", confidential=True)
+    assert exc.value.status == 403
+    nl = svc.save_netlist(".SUBCKT FOO A Z VDD VSS\nMM0 Z A VSS VSS nmos_rvt\n.ENDS\n", confidential=True)
+    with pytest.raises(ServiceError):
+        svc.create_episode(task="x", operator="cloud_model", config={"cell": "FOO", "netlist_id": nl["id"]})
+
+
+def test_replay_reproduces_metrics(svc):
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+    svc.execute(eid, "solve_full", {})
+    svc.close(eid, "success")
+    rep = svc.replay(eid)
+    assert rep["reproduced"]
+    assert svc.episode(rep["replay_episode"])["parent_id"] == eid
+
+
+def test_override_is_recorded_then_chosen_action_runs(svc):
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.override(eid, rejected={"action": "enable_dummy_slots", "params": {"count": 2}},
+                 chosen={"action": "set_objective_weights", "params": {"via_cost": 1}}, note="dummies cost width")
+    kinds = [e["kind"] for e in svc.events(eid)]
+    assert kinds[-2:] == ["override", "action"]
+
+
+# ----------------------------------------------------------- explicit brain
+def _improve(svc, n=3):
+    for _ in range(n):
+        eid = new(svc)
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "finish", {"outcome": "success"})
+
+
+def test_playbook_counts_and_promotes_with_evidence(svc, platform):
+    _improve(svc, 3)
+    entries = platform.knowledge.playbook()
+    e = next(x for x in entries if "set_objective_weights" in x["action"])
+    assert e["helpful"] == 3 and e["status"] == "active"
+    assert len({ev["episode"] for ev in e["evidence"]}) == 3
+    # And the agent's context now carries it.
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    assert e["id"] in platform.knowledge.context_for_agent(svc.state(eid))
+
+
+def test_knowledge_search_finds_rules_and_playbook(svc, platform):
+    _improve(svc, 2)
+    hits = platform.knowledge.query("set_objective_weights", 10)["hits"]
+    kinds = {h["kind"] for h in hits}
+    assert "playbook" in kinds or "wiki" in kinds
+    rules = platform.knowledge.query("diffusion", 10)["hits"]
+    assert any(h["kind"] == "rule" for h in rules)
+
+
+def test_query_knowledge_is_an_action_and_recorded(svc):
+    eid = new(svc)
+    out = svc.execute(eid, "query_knowledge", {"query": "via cost"}, operator="local_model")
+    assert "hits" in out["response"]
+    assert svc.events(eid)[-1]["kind"] == "query"
+
+
+def test_lint_agrees_with_incremental_counts(svc, platform):
+    _improve(svc, 2)
+    report = platform.knowledge.lint(svc)
+    assert not [f for f in report["flagged"] if "drifted" in f["note"]]
+
+
+def test_wiki_human_text_survives_regeneration(platform):
+    k = platform.knowledge
+    body = k.read_page("actions/solve_full.md")
+    k.write_page("actions/solve_full.md", body.replace("(Write what you know", "Expert note: works.\n(Write what you know"))
+    k.refresh_pages()
+    assert "Expert note: works." in k.read_page("actions/solve_full.md")
+
+
+# ----------------------------------------------------------- implicit brain
+def test_predictor_learns_which_moves_help(svc, platform):
+    for i in range(6):
+        eid = new(svc)
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 8})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "finish", {"outcome": "success"})
+    info = platform.predictor.train(svc)
+    assert info["samples"] >= 12
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    ranking = platform.predictor.rank(svc.state(eid), candidates=[
+        ("set_objective_weights", {"via_cost": 1}), ("set_objective_weights", {"via_cost": 8})])
+    assert ranking[0]["params"] == {"via_cost": 1}
+
+
+def test_sft_and_dpo_exports(svc, platform, tmp_path):
+    _improve(svc, 1)
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.override(eid, rejected={"action": "enable_dummy_slots", "params": {"count": 2}},
+                 chosen={"action": "set_objective_weights", "params": {"via_cost": 1}}, note="n")
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "finish", {"outcome": "success"})
+    sft = D.sft_records(svc)
+    assert sft and sft[0]["messages"][0]["role"] == "system" and sft[0]["tools"]
+    assert any(m.get("tool_calls") for m in sft[0]["messages"])
+    dpo = D.dpo_records(svc)
+    assert any(d["kind"] == "override" for d in dpo)
+    path = D.write_jsonl(sft, tmp_path / "sft.jsonl")
+    assert json.loads(path.read_text(encoding="utf-8").splitlines()[0])["id"]
+
+
+def test_confidential_episodes_stay_out_of_exports(svc):
+    eid = svc.create_episode(task="secret", config={"cell": "INV_X1"}, confidential=True)["id"]
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "finish", {"outcome": "success"})
+    assert all(r["id"] != eid for r in D.sft_records(svc))
+    assert any(r["id"] == eid for r in D.sft_records(svc, include_confidential=True))
+
+
+# ----------------------------------------------------------------- agents
+class FakeLLM:
+    """Scripted tool calls in OpenAI format."""
+
+    model = "fake"
+
+    def __init__(self, calls):
+        self.calls = list(calls)
+
+    def chat(self, messages, tools=None, temperature=0.3):
+        assert tools, "the agent must offer tools"
+        if not self.calls:
+            return {"content": "done", "tool_calls": None}
+        name, args = self.calls.pop(0)
+        return {"content": f"<think>hmm</think>trying {name}", "tool_calls": [
+            {"id": f"c{len(self.calls)}", "type": "function",
+             "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+def test_local_agent_drives_the_action_api_and_logs_dialogue(svc, platform):
+    from cellgen_platform.agent import LocalAgent
+
+    eid = svc.create_episode(task="improve", operator="local_model", config={"cell": "INV_X1"})["id"]
+    llm = FakeLLM([("query_state", {}), ("solve_full", {}), ("set_objective_weights", {"via_cost": 1}),
+                   ("solve_full", {}), ("finish", {"outcome": "success", "summary": "via cost 1 helps"})])
+    LocalAgent(svc, platform.knowledge, platform.predictor, llm).run(eid, "improve")
+    ep = svc.episode(eid, full=True)
+    assert ep["status"] == "success"
+    assert {e["operator"] for e in ep["events"]} == {"local_model"}
+    roles = [m["role"] for m in ep["messages"]]
+    assert roles[:2] == ["system", "user"] and "tool" in roles
+    assert not any("<think>" in (m["content"] or "") for m in ep["messages"] if m["role"] == "assistant")
+
+
+def test_agent_survives_a_bad_tool_call(svc, platform):
+    from cellgen_platform.agent import LocalAgent
+
+    eid = svc.create_episode(task="x", operator="local_model", config={"cell": "INV_X1"})["id"]
+    llm = FakeLLM([("route_with_placement", {}), ("solve_full", {}), ("finish", {"outcome": "success"})])
+    LocalAgent(svc, platform.knowledge, platform.predictor, llm).run(eid, "x")
+    tool_msgs = [m for m in svc.messages(eid) if m["role"] == "tool"]
+    assert "error" in tool_msgs[0]["content"]
+    assert svc.episode(eid)["status"] == "success"
+
+
+def test_scripted_policy_keeps_improvements_and_undoes_regressions(svc, platform):
+    from cellgen_platform.agent import ScriptedPolicy
+
+    eid = svc.create_episode(task="x", operator="local_model", config={"cell": "INV_X1"})["id"]
+    ScriptedPolicy(max_tries=4).run(svc, eid, platform.predictor)
+    ep = svc.episode(eid, full=True)
+    assert ep["status"] in ("success", "abandoned", "unverified")
+    assert ep["state"]["best_result"]["objective"] <= 1030
+
+
+def test_agl_reward_is_verifier_gated():
+    from cellgen_platform.rl.agl_agent import reward_of
+
+    ok = {"state": {"best_result": {"verifier": {"pass": True}}}, "events": [
+        {"result": {"status": "OPTIMAL", "objective": 100.0}}, {"result": {"status": "OPTIMAL", "objective": 90.0}}]}
+    assert reward_of(ok) == pytest.approx(0.1 + 0.9 * 0.5)
+    assert reward_of({"state": {"best_result": {"verifier": {"pass": False}}}, "events": []}) == -1.0

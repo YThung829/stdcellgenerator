@@ -359,3 +359,21 @@ reward ＝ 驗證器結果＋Δobjective。
 * 證過的補一條引擎內的逐邊測試。
 
 之後依補積木佇列的 roadmap 做 `iff`（已有）→ `segment_end` → `run_length`，到 89%。
+
+---
+
+## 10. 評分不能被旋鈕改寫（2026-12-18，第一次真跑地端模型後）
+
+第一次讓 qwen3:8b 真的操作時，抓到三個問題。三個都會讓「RL 在進步」變成假象：
+
+| 問題 | 後果 | 修法 |
+|---|---|---|
+| FinFET／CFET 寫死邊成本，`via_cost` 等設定只有 QFET 讀 | 所有 `set_objective_weights` 在 FinFET 上都沒有作用；一整夜的 playbook 都在學「改權重沒用」 | 引擎三個架構都讀設定；預設 `null` 表示「架構原本的成本」，所以所有既有結果不變（NAND2 3040、CFET INV 1034、QFET INV 999）。CFET 的 HPWL 下界也跟著讀同一個值，否則降低 via 成本會錯切掉解 |
+| 修好之後，旋鈕能改寫自己的分數 | `via_cost=0` 就能讓 objective「變好」，版面完全一樣 | 平台的評分改用 **score**：同一份版面，用架構的參考邊成本重新計價（從 `.var` 讀出實際用到的邊）。實測 via 成本 5／1／6 時 solver 給 3040／3012／3047，是同一個繞線，score 都是 3040。CFET 改了 via 成本時無法精確分辨長 via，score 記為 None，不亂猜 |
+| `relax_rule` 能用違規版面換分數 | 結構驗證器看不出違規 | 驗證器新增 `rules_intact`：關掉的 built-in 如果沒有被「已證明等價」的積木取代，這次結果就不算通過 |
+
+另外兩個評估上的漏洞也一起補了：
+* 測試集 episode（`split=test`）原本會寫進 playbook 和案例庫，等於讓 agent 先看到考題。現在 ingest 和 lint 都會跳過它們。
+* 「不用大腦」的對照組（llm_pure）原本仍然能呼叫 `query_knowledge`／`predict_effects`。現在關掉的大腦，連工具也一併拿掉。
+
+**原則：** agent 能改的東西（權重、規則、積木）都是「搜尋的方式」，不能是「評分的標準」。評分只看參考成本下的 score、完整規則，加上獨立驗證。

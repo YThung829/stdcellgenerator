@@ -196,7 +196,9 @@ def _load_cell(cfg: ModelConfig, p: LoadCell, ctx: Context) -> ModelConfig:
         "pinned": {}})
 
 
-@action("solve_full", 1, "Solve placement and routing together for the current model. Always time-limited.",
+@action("solve_full", 1, "Solve placement and routing together for the current model. Always time-limited. "
+        "Pinned transistors stay pinned (route_with_placement and resolve_window pin them): "
+        "call unfix_instances with names=[] first for a free solve.",
         Solve, solves=True, category="solve")
 def _solve_full(cfg: ModelConfig, p: Solve, ctx: Context) -> ModelConfig:
     return cfg.model_copy(update={
@@ -271,6 +273,9 @@ def _fix(cfg: ModelConfig, p: FixInstances, ctx: Context) -> ModelConfig:
 def _unfix(cfg: ModelConfig, p: UnfixInstances, ctx: Context) -> ModelConfig:
     if not p.names:
         return cfg.model_copy(update={"pinned": {}})
+    unknown = sorted(set(p.names) - set(cfg.pinned))
+    if unknown:
+        raise ActionError(f"not pinned: {unknown}; pinned now: {sorted(cfg.pinned)} (names=[] releases all)")
     return cfg.model_copy(update={"pinned": {k: v for k, v in cfg.pinned.items() if k not in p.names}})
 
 

@@ -79,6 +79,10 @@ class FakeRunner:
         var = d / "c.var"
         var.write_text(VAR, encoding="utf-8")
         layout = parse_res(res.read_text(encoding="utf-8"))
+        if not config.enable_routing:
+            # Placement-only, like the engine: cheaper objective, no wires.
+            obj -= 50
+            layout["segments"] = []
         return SolveOutcome(run_id=f"r{n}", status="OPTIMAL", ok=True, objective=float(obj), walltime=0.1,
                             metrics={"solve_seconds": 0.1}, artifacts={"res": str(res), "var": str(var)},
                             layout=layout)

@@ -344,3 +344,23 @@ def test_ablated_agent_has_no_brain_tools(svc, platform):
                use_explicit=False, use_implicit=False).run(eid, "x")
     assert "not available" in [m for m in svc.messages(eid) if m["role"] == "tool"][0]["content"]
     assert not [e for e in svc.events(eid) if e["action"] == "query_knowledge"]
+
+
+def test_best_solve_prefers_verified_over_unscored_placement(platform):
+    """A placement-only solve has no score (NULL) and fails structure; it must
+    not shadow a later verified routed solve when the episode closes."""
+    svc = platform.service
+    eid = svc.create_episode(task="two-stage", config={"cell": "INV_X1"})["id"]
+    svc.execute(eid, "solve_placement_only", {})
+    svc.execute(eid, "route_with_placement", {})
+    best = svc._best_solve(eid)
+    assert best["action"] == "route_with_placement" and best["verifier"]["pass"]
+
+
+def test_unfix_rejects_names_that_are_not_pinned(platform):
+    svc = platform.service
+    eid = svc.create_episode(task="t", config={"cell": "INV_X1"})["id"]
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "route_with_placement", {})
+    with pytest.raises(Exception, match="not pinned"):
+        svc.execute(eid, "unfix_instances", {"names": ["M0S0"]})

@@ -202,7 +202,14 @@ class ActionService:
         return self._solve_rows(episode_id, "v.seq DESC", solved_only=True)
 
     def _best_solve(self, episode_id):
-        return self._solve_rows(episode_id, "r.objective ASC", solved_only=True)
+        # Verified layouts first, then by score. SQLite sorts NULL first under
+        # ASC, and a placement-only solve has no score: without the NULL guard
+        # the unrouted placement became "best" and a verified episode closed
+        # as unverified.
+        return self._solve_rows(
+            episode_id,
+            "COALESCE(json_extract(r.verifier, '$.pass'), 0) DESC, r.objective IS NULL, r.objective ASC",
+            solved_only=True)
 
     # ------------------------------------------------------------- execute
     def execute(self, episode_id: str, action: str, params: dict | None = None,

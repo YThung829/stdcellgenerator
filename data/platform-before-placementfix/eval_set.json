@@ -1,5 +1,0 @@
-[{"preset": "FinFET_4T_SH", "cell": "AOI21_X1"},
- {"preset": "FinFET_4T_SH", "cell": "OAI22_X1"},
- {"preset": "FinFET_4T_SH", "cell": "NOR4_X1"},
- {"preset": "FinFET_4T_SH", "cell": "AND3_X1"},
- {"preset": "FinFET_4T_SH", "cell": "XOR2_X1"}]

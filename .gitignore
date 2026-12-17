@@ -32,5 +32,6 @@ tools/stack3d/data/solved/*/*.gds
 
 # Agent-native platform: episode database, wiki, models, exports, solver runs
 data/platform/
+data/platform-*/
 .scratch/
 .scratch_*.log

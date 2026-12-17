@@ -28,5 +28,9 @@ def test_cost_weights_reach_the_engine(tmp_path):
     eid = svc.create_episode(task="weights", config={"cell": "NAND2_X1", "time_limit": 60})["id"]
     base = svc.execute(eid, "solve_full", {})["result"]["objective"]
     svc.execute(eid, "set_objective_weights", {"via_cost": 1})
-    cheap = svc.execute(eid, "route_with_placement", {})["result"]["objective"]
-    assert cheap < base, (base, cheap)
+    cheap = svc.execute(eid, "route_with_placement", {})["result"]
+    # The knob reaches the solver ...
+    assert cheap["solver_objective"] < base, (base, cheap)
+    # ... but cannot grade itself: re-costed at reference via cost the layout is no better.
+    assert cheap["objective"] >= base, (base, cheap)
+    assert cheap["metrics"]["score_exact"]

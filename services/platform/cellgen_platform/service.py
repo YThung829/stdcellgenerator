@@ -23,6 +23,7 @@ from typing import Any
 from loguru import logger
 from pydantic import ValidationError
 
+from cellgen_platform.score import score as score_solve
 from cellgen_platform import actions as A
 from cellgen_platform import features as F
 from cellgen_platform import verifier as V
@@ -269,18 +270,25 @@ class ActionService:
         verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck)
         metrics = {**outcome.metrics, **((layout or {}).get("metrics") or {})}
         metrics.pop("congestion", None)
-        delta = _delta(previous, outcome.status, outcome.objective, metrics)
+        # Judge by the score (reference edge costs), not the solver's own
+        # objective: cost weights are knobs, and a knob must not grade itself.
+        sc = score_solve(cfg.preset, cfg.overrides, outcome.objective, outcome.artifacts.get("var"))
+        metrics["solver_objective"] = outcome.objective
+        metrics["score_exact"] = sc["exact"]
+        objective = sc["score"] if outcome.status in SOLVED else None
+        delta = _delta(previous, outcome.status, objective, metrics)
         self.db.execute(
             "INSERT INTO results (event_id, episode_id, status, objective, walltime, metrics, delta,"
             " verifier, artifacts, layout) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (event_id, episode_id, outcome.status, outcome.objective, outcome.walltime, dumps(metrics),
+            (event_id, episode_id, outcome.status, objective, outcome.walltime, dumps(metrics),
              dumps(delta), dumps(verdict), dumps({**outcome.artifacts, "run_id": outcome.run_id}),
              dumps(layout) if layout else None))
         for gap in verdict.get("model_gaps", []):
             self.db.execute("INSERT INTO model_gaps (ts, episode_id, event_id, kind, detail) VALUES (?,?,?,?,?)",
                             (now(), episode_id, event_id, gap["kind"], gap["detail"]))
         self._record_features(episode_id, event_id)
-        return {"status": outcome.status, "objective": outcome.objective, "walltime": outcome.walltime,
+        return {"status": outcome.status, "objective": objective, "solver_objective": outcome.objective,
+                "walltime": outcome.walltime,
                 "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
                 "error": outcome.error[-1500:] if outcome.error else ""}
 

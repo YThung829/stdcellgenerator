@@ -1,0 +1,26 @@
+[
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "INV_X2"
+  },
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "NAND2_X1"
+  },
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "NOR2_X1"
+  },
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "AOI21_X1"
+  },
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "OAI21_X1"
+  },
+  {
+    "preset": "FinFET_4T_SH",
+    "cell": "NAND3_X1"
+  }
+]

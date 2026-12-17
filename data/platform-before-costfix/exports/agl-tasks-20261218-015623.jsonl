@@ -1,0 +1,6 @@
+{"task": "把線長和 via 數壓低，最後要通過驗證。", "config": {"preset": "FinFET_4T_SH", "cell": "NAND2_X1", "netlist_id": null, "time_limit": 60}, "split": "train"}
+{"task": "explore OAI21_X1 with {\"overrides\": {\"limit_m2_usage\": false}}", "config": {"preset": "FinFET_4T_SH", "cell": "OAI21_X1", "netlist_id": null, "time_limit": 30}, "split": "train"}
+{"task": "explore NOR2_X1 with {\"overrides\": {\"limit_m2_usage\": false}}", "config": {"preset": "FinFET_4T_SH", "cell": "NOR2_X1", "netlist_id": null, "time_limit": 30}, "split": "train"}
+{"task": "explore BUF_X1 with {\"overrides\": {\"close_in_low_degree_net\": true}}", "config": {"preset": "FinFET_4T_SH", "cell": "BUF_X1", "netlist_id": null, "time_limit": 30}, "split": "train"}
+{"task": "routing sweep on a fixed placement of AOI21_X1", "config": {"preset": "FinFET_4T_SH", "cell": "AOI21_X1", "netlist_id": null, "time_limit": 60}, "split": "train"}
+{"task": "explore INV_X2 with {\"overrides\": {\"insert_num_db\": 0}}", "config": {"preset": "FinFET_4T_SH", "cell": "INV_X2", "netlist_id": null, "time_limit": 30}, "split": "train"}

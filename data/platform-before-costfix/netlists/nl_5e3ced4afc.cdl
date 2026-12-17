@@ -1,0 +1,9 @@
+* 2-input AND built from NAND + INV
+.SUBCKT MY_AND2 A B VDD VSS Z
+MM0 n1 A net0 VSS nmos_rvt w=46.0n l=16n nfin=2
+MM1 net0 B VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MM2 n1 A VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+MM3 n1 B VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+MM4 Z n1 VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MM5 Z n1 VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+.ENDS

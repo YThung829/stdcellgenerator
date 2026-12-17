@@ -45,7 +45,10 @@ How to work:
    enable_mirror, relax_rule, add_block) do not solve; follow them with a solving action.
 3. Solving actions: solve_full, solve_placement_only, route_with_placement (re-route on the current placement),
    resolve_window (free one region, keep the rest).
-4. Lower objective is better. A step that loses feasibility or fails the verifier is a regression: undo it.
+4. Lower objective is better. "objective" is the SCORE: the layout re-costed with the architecture's
+   reference edge costs. Cost weights change how the solver searches, not how you are graded, so cheap vias
+   do not lower your score by themselves; "solver_objective" is the solver's own number.
+   A step that loses feasibility or fails the verifier is a regression: undo it.
 5. Prefer strategies the playbook marks as verified. Avoid entries marked AVOID.
    New rules are composed, never coded: compose_block takes a constraint-algebra spec (read the page
    algebra/README via query_knowledge first). An invalid spec is refused before solving.
@@ -256,6 +259,7 @@ def _compact(out: dict) -> dict:
         return {"action": out["action"], "response": out["response"]}
     res = out.get("result") or {}
     return {"action": out["action"], "status": res.get("status"), "objective": res.get("objective"),
+            "solver_objective": res.get("solver_objective"),
             "delta": res.get("delta"), "verifier_pass": (res.get("verifier") or {}).get("pass"),
             "error": res.get("error") or None} if res else {"action": out["action"], "ok": True}
 

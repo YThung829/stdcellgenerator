@@ -377,3 +377,21 @@ reward ＝ 驗證器結果＋Δobjective。
 * 「不用大腦」的對照組（llm_pure）原本仍然能呼叫 `query_knowledge`／`predict_effects`。現在關掉的大腦，連工具也一併拿掉。
 
 **原則：** agent 能改的東西（權重、規則、積木）都是「搜尋的方式」，不能是「評分的標準」。評分只看參考成本下的 score、完整規則，加上獨立驗證。
+
+## 11. 兩段式（先擺後繞）與 context 長度（2026-12-18）
+
+**num_ctx。** Ollama 預設用 4096 token 的 context 跑 qwen3:8b，但第一輪 prompt（system prompt + 工具表）就有約 2.7k token，再加一兩次工具回傳就會超過。超過的部分 Ollama 不報錯，直接從最舊的開始丟掉，也就是 system prompt 最先不見。OpenAI 相容的 `/v1` 端點設定不了 num_ctx，所以本機 Ollama 改走原生 `/api/chat` 並帶 `options.num_ctx`（`CELLGEN_LLM_NUM_CTX`，預設 16384，約 6 GB VRAM）。接 AGL gateway 或其他伺服器時仍走 `/v1`。prompt 超過窗口 90% 時會留 warning。在這之前跑的 llm_pure eval 已標成 aborted。
+
+**placement-only 原本沒有作用。** `enable_routing=false` 只有 QFET 有讀，FinFET／CFET 一樣把整套繞線模型建出來。結果 DFFHQN_X1 的 `solve_placement_only` 有 40 萬條限制式，60 秒內找不到解。修好後是 3.2 萬條，8 秒 OPTIMAL。
+
+**placement-only 也要合法。** 跳過 routing 階段時，同時跳過了一些其實只限制擺放的規則：每個 column 的 gate sharing、gate-cut window、LISD sharing。少了這些，所謂「最佳擺放」可能把不同 gate net 疊在同一條 poly 上，怎麼繞都繞不出來。現在 placement-only 會保留這三組規則。
+
+| cell | 先擺（秒） | 再繞固定擺放 | 一次全解 |
+|---|---|---|---|
+| NAND2_X1 | 3 | OPTIMAL 3040 | 3040 |
+| OAI22_X1 | 3 | OPTIMAL 7087（修前 INFEASIBLE） | 7087 |
+| MUX2_X1 | 4 | OPTIMAL 11235 | 11235 |
+| AOI21_X1／AOI22_X1 | 3 | INFEASIBLE | 4983 → 5067 |
+| LHQ／XOR2AOI22／DFFHQN | 4–8 | INFEASIBLE | 60 秒內 FEASIBLE／UNKNOWN |
+
+剩下的 INFEASIBLE 是真正的可繞性問題：寬度相同、都合法的擺放裡，有些因為 gate cut 的位置而繞不出來。單純對擺放局部開窗重解（`resolve_window`，半寬）救不回來，因為壞掉的是全域的 gate 順序。這正是 agent 要學的：大 cell 一次全解太慢、先擺後繞又常常繞不通，兩者之間要靠經驗挑擺放。

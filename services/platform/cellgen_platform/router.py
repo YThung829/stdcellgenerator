@@ -531,3 +531,87 @@ def job(job_id: str, request: Request):
 @router.post("/jobs/{job_id}/stop")
 def stop_job(job_id: str, request: Request):
     return {"stopped": P(request).jobs.stop(job_id)}
+
+
+# --------------------------------------------------------- constraint algebra
+class SpecIn(BaseModel):
+    spec: dict
+    replaces: str | None = None
+    overwrite: bool = False
+
+
+class ProveIn(BaseModel):
+    spec_id: str
+    builtin_id: str
+    preset: str = "FinFET_4T_SH"
+    cells: list[str] = Field(default_factory=lambda: ["INV_X1", "NAND2_X1", "NOR2_X1", "AOI21_X1"])
+    time_limit: int = 60
+
+
+def _algebra_call(fn, *a, **kw):
+    from cellgen_platform.actions import ActionError
+    try:
+        return fn(*a, **kw)
+    except ActionError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/algebra/blocks")
+def algebra_blocks(request: Request):
+    return {"blocks": P(request).algebra.list()}
+
+
+@router.post("/algebra/validate")
+def algebra_validate(body: SpecIn, request: Request):
+    """Static check only: milliseconds, nothing is saved or solved."""
+    return P(request).algebra.analyse(body.spec)
+
+
+@router.post("/algebra/blocks", status_code=201)
+def algebra_compose(body: SpecIn, request: Request):
+    p = P(request)
+    out = _algebra_call(p.algebra.compose, body.spec, author="human", replaces=body.replaces,
+                        overwrite=body.overwrite)
+    if out.get("saved"):
+        try:
+            p.knowledge.bootstrap(p.rules(), p.blocks.list())
+        except Exception:
+            pass
+    return out
+
+
+@router.get("/algebra/coverage")
+def algebra_coverage(request: Request):
+    p = P(request)
+    return p.algebra.coverage_map([r["id"] for r in p.rules()])
+
+
+@router.get("/algebra/primitives")
+def algebra_primitives(request: Request):
+    return {"primitives": P(request).algebra.primitive_demand()}
+
+
+@router.get("/algebra/proofs")
+def algebra_proofs(request: Request):
+    return {"proofs": P(request).algebra.proofs()}
+
+
+@router.post("/algebra/prove", status_code=201)
+def algebra_prove(body: ProveIn, request: Request):
+    """Equivalence test: default vs built-in disabled vs built-in replaced by the spec, per cell."""
+    p = P(request)
+    _algebra_call(p.algebra.block, body.spec_id)  # refuse an unknown or invalid spec up front
+    if body.builtin_id not in {r["id"] for r in p.rules()}:
+        raise HTTPException(422, f"unknown built-in {body.builtin_id!r}")
+
+    def run(job, stop):
+        def progress(msg):
+            job.log.append(msg)
+            job.done = sum(1 for line in job.log if line.endswith(": candidate"))
+        out = p.algebra.prove(p.runner, body.spec_id, body.builtin_id, body.preset, body.cells,
+                              body.time_limit, stop=stop, progress=progress)
+        job.done = len(out["cells"])
+        job.summary = out
+
+    job = p.jobs.start("proof", len(body.cells), run)
+    return job.view()

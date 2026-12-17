@@ -38,6 +38,8 @@ class Context:
     last_layout: dict | None = None
     resolve_block: Callable[[str], Block] | None = None
     resolve_netlist: Callable[[str], bool] | None = None
+    # (spec, replaces) -> analysis with the id to mount; saves the block
+    compose_block: Callable[[dict, str | None], dict] | None = None
 
 
 @dataclass
@@ -158,6 +160,15 @@ class AddBlock(BaseModel):
 
 class RemoveBlock(BaseModel):
     block_id: str
+
+
+class ComposeBlock(BaseModel):
+    spec: dict[str, Any] = Field(description=(
+        "A constraint in the algebra (schema smtcell/constraint-algebra@1): "
+        "{schema, id, stage, tech, statements:[{per?, assert, soft?}]}. Composed from existing "
+        "primitives only; it is validated before anything is solved."))
+    replaces: str | None = Field(None, description="Built-in rule id this block stands in for; that rule is relaxed")
+    params: dict[str, Any] = Field(default_factory=dict, description="Parameter values for the block")
 
 
 class QueryKnowledge(BaseModel):
@@ -313,6 +324,20 @@ def _add_block(cfg: ModelConfig, p: AddBlock, ctx: Context) -> ModelConfig:
     block = ctx.resolve_block(p.block_id).model_copy(update={"params": p.params})
     blocks = [b for b in cfg.blocks if b.id != p.block_id] + [block]
     return cfg.model_copy(update={"blocks": blocks})
+
+
+@action("compose_block", 1,
+        "Compose a new constraint block from algebra primitives, save it to the library and mount it. "
+        "If the library already has the same constraint (by meaning), that one is mounted instead.",
+        ComposeBlock, category="rules")
+def _compose_block(cfg: ModelConfig, p: ComposeBlock, ctx: Context) -> ModelConfig:
+    if ctx.compose_block is None or ctx.resolve_block is None:
+        raise ActionError("no algebra library available")
+    made = ctx.compose_block(p.spec, p.replaces)
+    block = ctx.resolve_block(made["id"]).model_copy(update={"params": p.params})
+    blocks = [b for b in cfg.blocks if b.id != block.id] + [block]
+    disabled = sorted(set(cfg.disabled_builtins) | ({p.replaces} if p.replaces else set()))
+    return cfg.model_copy(update={"blocks": blocks, "disabled_builtins": disabled})
 
 
 @action("remove_block", 1, "Unmount a constraint block.", RemoveBlock, category="rules")

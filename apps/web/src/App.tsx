@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Experiments } from './experiments/Experiments'
 import { OpencodeFrame } from './OpencodeFrame'
 import { Episodes } from './platform/Episodes'
@@ -7,6 +7,7 @@ import { Knowledge } from './platform/Knowledge'
 import { NetlistToLayout, RoutingSweep } from './platform/Lab'
 import { Training } from './platform/Training'
 import { SubTabs } from './platform/ui'
+import { AlgebraLab } from './platform/AlgebraLab'
 import { Workbench } from './platform/Workbench'
 import { SandboxBar } from './SandboxBar'
 import { Sidebar } from './Sidebar'
@@ -76,6 +77,22 @@ function useHashRoute(): [Tab, string | null, (t: Tab, ep?: string | null) => vo
   return [route.tab, route.ep, go]
 }
 
+function DevelopZone({ sandbox }: { sandbox: ReactNode }) {
+  // Kept mounted: switching sub-tabs must not reload the opencode session.
+  const [sub, setSub] = useState<'sandbox' | 'algebra'>('sandbox')
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-ink-950">
+      <div className="px-4 pt-2">
+        <SubTabs value={sub} onChange={setSub} items={[
+          ['sandbox', '沙盒（和 agent 討論、寫 Python 積木）'], ['algebra', '積木代數（組合、驗證、證明）'],
+        ]} />
+      </div>
+      <div className={`min-h-0 flex-1 ${sub === 'sandbox' ? 'flex' : 'hidden'}`}>{sandbox}</div>
+      {sub === 'algebra' && <div className="min-h-0 flex-1 text-ink-200"><AlgebraLab /></div>}
+    </div>
+  )
+}
+
 function ExperimentZone({ openEpisode }: { openEpisode: (id: string) => void }) {
   const [sub, setSub] = useState<'batch' | 'sweep' | 'netlist'>('batch')
   return (
@@ -125,12 +142,16 @@ function Studio() {
       )}
 
       {tab === 'develop' && (
-        <div className="flex min-h-0 flex-1">
-          <main className="min-w-0 flex-1">
-            <OpencodeFrame url={sandbox?.proxy_url} phase={phase} />
-          </main>
-          <Sidebar ready={phase === 'ready'} lastSmoke={sandbox?.last_smoke} />
-        </div>
+        <DevelopZone
+          sandbox={
+            <div className="flex min-h-0 flex-1">
+              <main className="min-w-0 flex-1">
+                <OpencodeFrame url={sandbox?.proxy_url} phase={phase} />
+              </main>
+              <Sidebar ready={phase === 'ready'} lastSmoke={sandbox?.last_smoke} />
+            </div>
+          }
+        />
       )}
       {tab === 'experiment' && <ExperimentZone openEpisode={(id) => openEpisode(id)} />}
       {tab !== 'develop' && tab !== 'experiment' && (

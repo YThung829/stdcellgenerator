@@ -14,6 +14,7 @@ from pathlib import Path
 from loguru import logger
 
 from cellgen_platform.agent import AgentManager, ChatClient
+from cellgen_platform.algebra import AlgebraLibrary
 from cellgen_platform.blocks import BlockLibrary
 from cellgen_platform.config import Settings, engine_version
 from cellgen_platform.db import Database
@@ -38,8 +39,10 @@ class Platform:
         self.engine_version = engine_version(settings.engine_src)
         self.runner = runner or SolverRunner(settings.engine_src, settings.runs_dir, settings.netlist_dir,
                                              settings.max_parallel_solves)
+        self.algebra = AlgebraLibrary(self.db, settings.engine_src, settings.data_dir,
+                                      settings.engine_src.parent / "tools" / "constraint-algebra" / "coverage.json")
         self.blocks = BlockLibrary([settings.engine_src / "plugins" / "examples",
-                                    settings.data_dir / "blocks"], artifacts)
+                                    settings.data_dir / "blocks"], artifacts, algebra=self.algebra)
         versions = {"platform": PLATFORM_VERSION, "engine": self.engine_version,
                     "constraint_model": self.engine_version, "verifier": 1, "features": 1}
         self.service = ActionService(
@@ -55,12 +58,25 @@ class Platform:
         self.jobs = JobManager()
 
         self.service.on_finish.append(lambda eid: self.knowledge.ingest(eid, self.service))
+        self.service.compose_block = lambda spec, replaces, operator, eid: self.algebra.compose(
+            spec, author=operator, replaces=replaces, episode_id=eid)
         self.service.knowledge_query = lambda q, n, st: self.knowledge.query(q, n, st)
         self.service.effect_predictor = lambda st, opts: self.predictor.rank(st, opts)
         try:
             self.knowledge.bootstrap(self.rules(), self.blocks.list())
+            self._algebra_pages()
         except Exception:
             logger.exception("knowledge bootstrap failed; continuing without seeded pages")
+
+    def _algebra_pages(self) -> None:
+        """The algebra's own docs become wiki pages, so agents can retrieve how to compose."""
+        root = self.settings.engine_src.parent
+        for rel, src in (("algebra/README.md", self.settings.engine_src / "src" / "cellgen" / "algebra" / "README.md"),
+                         ("algebra/coverage.md", root / "tools" / "constraint-algebra" / "README.md")):
+            if src.is_file():
+                self.knowledge._ensure_page(rel, f"# {rel}\n\n(Human notes go above the generated block.)\n")
+                self.knowledge._set_auto(rel, src.read_text(encoding="utf-8"))
+        self.knowledge.reindex()
 
     def chat_client(self, model: str | None = None) -> ChatClient:
         s = self.settings

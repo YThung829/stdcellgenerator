@@ -292,3 +292,70 @@ reward ＝ 驗證器結果＋Δobjective。
   * 驗證器目前做 CP-SAT 狀態＋結構檢查（開路、越界、層數）；**KLayout DRC 需要一份製程 DRC deck**（設定 `CELLGEN_DRC_DECK`），
     沒有 deck 時驗證器明確回報 `drc: not_configured`，不會假裝通過。
   * 引擎目前沒輸出 GDS（`gds/` 為空），DRC 要先接 GDS 輸出。
+
+---
+
+## 9. 積木代數併入平台（2026-12-18，由本分支接手整體設計）
+
+積木分支（`claude/process-architecture-code-wv4kgt`，`bb51de6`）已合進本分支。那邊的分析
+（[`docs/agent-native/01-system-analysis.md`](agent-native/01-system-analysis.md)）和本文件的結論一致：
+兩區共用一個 Action API；重播只比指標；顯式大腦是開發區的沉澱，實驗區是資料來源。以下是接手後定下的設計。
+
+### 9.1 代數積木是平台的「一般積木」，不另開一條路
+
+| 層 | 做法 |
+|---|---|
+| 引擎 | `engine/src/cellgen/algebra/`：spec（JSON）→ 靜態驗證 → canonical form → 編譯成 CP-SAT。以一般 plugin 身分註冊。 |
+| 平台積木庫 | `cellgen_platform/algebra.py`：讀引擎 `specs/` 和 `data/platform/blocks/algebra/`。掛載時產生三行 plugin 檔（`register(Spec.from_json(...))`），走與 Python 積木完全相同的 `--plugin-dir` + manifest。 |
+| Action | 新增 `compose_block {spec, replaces?, params}`：靜態驗證 → 同義偵測（canonical form 相同就掛現成的）→ 存檔（記作者、episode、取代哪條 built-in）→ 掛載，有 `replaces` 時同步關掉那條 built-in。 |
+
+**為什麼：** agent 只能「組合」，不能寫 Python，於是 agent 能產生的規則空間是有限、可驗證的（action masking 的前提）。
+不合法的 spec 在求解前就被拒，而且被拒本身也記成 `rejected` 事件，這是負樣本。
+
+### 9.2 「補積木」是一個有數字的佇列
+
+組不出來時（用到未實作的 primitive），拒絕的同時記一筆 `primitive_requests`。
+「補積木佇列」把兩個訊號放在一起：
+
+* **紙上需求**：覆蓋率實驗量到這個 primitive 擋住幾條 built-in；
+* **實際需求**：agent 和人實際要求過幾次。
+
+決定下一個 primitive 先做誰，看這張表，不憑感覺。
+
+### 9.3 證明是平台工作，不只是單元測試
+
+`POST /algebra/prove`：對每個 cell 解三次，分別是預設、關掉 built-in（對照）、換成積木。
+
+| 結論 | 條件 |
+|---|---|
+| 已證明等價 | 每個 cell 的換成積木 = 預設 |
+| 測不出差異 | 換成積木 = 預設，但對照組也 = 預設。這批 cell 分不出有沒有這條規則，要換更難的 cell |
+| 結果不同 | 有任一 cell 的換成積木 ≠ 預設 |
+
+結果寫進 `block_proofs`，並在「覆蓋率地圖」上和紙上分類並排。
+`prohibit_left_boundary` 已在平台上實測：INV_X1 對照組 1020 ≠ 1021，四個 cell 全等，判為等價。
+
+> 限制：objective 相等是必要條件，不是逐條邊相同。逐邊比對要在引擎內做（`engine/tests/test_algebra.py::TestSelectorFidelity`）。
+> 平台證明的定位是「大量、便宜、跨 cell」，引擎測試是「少量、嚴格」。
+
+### 9.4 介面：開發區分兩個子頁
+
+* **沙盒**：原本的 opencode 工作區，和 agent 討論、寫 Python 積木。
+* **積木代數**：左邊是覆蓋率地圖（50 條 built-in 依分類，附證明狀態）；中間是 spec 編輯器（毫秒級驗證、canonical form、同義偵測）和等價證明；右邊是代數積木庫和補積木佇列。
+
+代數的 README 和覆蓋率報告同步成 wiki 頁（`algebra/README`、`algebra/coverage`），agent 用 `query_knowledge` 就查得到怎麼組合。
+
+### 9.5 接下來的順序（回答積木分支的問題）
+
+積木分支問的是「先補 primitive，還是先把其餘 19 條證完」。決定：**先證**，理由有三：
+
+1. 「20 條可組合」現在還是讀 code 的判斷。先證才知道 primitive 清單本身對不對：證的過程可能像 `along/touch` 一樣冒出新 selector 參數，那比新 primitive 更基礎。
+2. 證明現在是平台上的一鍵工作，邊際成本低；而且每次證明都會產生 episode 等級的資料。
+3. 證完的 20 條就是 agent 第一批能「拿來改」的範本。`compose_block` 的價值取決於庫裡有多少可信的積木。
+
+執行方式：
+* 每條寫成 `engine/src/cellgen/algebra/specs/<id>.json`。
+* 先在平台上用 `INV_X1, NAND2_X1, NOR2_X1, AOI21_X1, NAND3_X1` 證。判為「測不出差異」的再加 CFET／QFET preset 或更大的 cell。
+* 證過的補一條引擎內的逐邊測試。
+
+之後依補積木佇列的 roadmap 做 `iff`（已有）→ `segment_end` → `run_length`，到 89%。

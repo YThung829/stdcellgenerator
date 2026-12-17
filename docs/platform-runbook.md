@@ -127,3 +127,11 @@ MCP server 透過 HTTP 呼叫 API（API 必須在跑），操作者身分固定�
 * `resolve_window` 只在 placement 層級放開視窗；繞線每次整體重算。
 * 引擎目前沒有輸出 GDS，DRC 要先接 GDS 輸出並提供 deck；目前驗證器做 CP-SAT 狀態＋結構檢查（開路、短路、越界、層數）。
 * 既有 worker 的取消測試在 Windows 失敗（用到 POSIX process group），平台自己的求解改用 `taskkill /T`。
+
+## 8. 積木代數（開發區 → 積木代數）
+
+* 編輯器裡寫 spec（schema `smtcell/constraint-algebra@1`），右下即時顯示驗證結果、canonical form，以及是否和現有積木同義。
+* 「存進積木庫」會寫到 `data/platform/blocks/algebra/<id>.json`。左邊點選的 built-in 會被記為「取代對象」。
+* 「開始證明」會對每個 cell 解三次：預設、關掉規則、換成積木。結果顯示在覆蓋率地圖和積木庫上。
+* agent 用 `compose_block` 動作組新積木，規則和人一樣：不合法就拒絕，缺 primitive 就記進補積木佇列。
+* 開發區的「沙盒」需要 `opencode` CLI（`npm i -g opencode-ai`，或設 `CELLGEN_OPENCODE_BIN`）。沒裝時 API 會回 503，說明缺什麼。

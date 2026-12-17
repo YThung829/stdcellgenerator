@@ -19,7 +19,7 @@ export function RoutingSweep({ onOpen }: { onOpen: (id: string) => void }) {
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const cells = useQuery({ queryKey: ['cells', preset, ''], queryFn: () => api.cells(preset) })
   const job = useQuery({ queryKey: ['job', jobId], queryFn: () => api.job(jobId!), enabled: !!jobId,
-    refetchInterval: (q) => (q.state.data?.status === 'running' ? 1500 : false) })
+    refetchInterval: (q) => (!q.state.error && q.state.data?.status === 'running' ? 1500 : false) })
   const summaryRows = (job.data?.summary as { rows?: { event_id: number }[] } | undefined)?.rows
   // Until a row is clicked, show the first variant's layout.
   const shown = picked ?? summaryRows?.[0]?.event_id ?? null

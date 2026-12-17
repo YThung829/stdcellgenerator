@@ -47,6 +47,8 @@ How to work:
    resolve_window (free one region, keep the rest).
 4. Lower objective is better. A step that loses feasibility or fails the verifier is a regression: undo it.
 5. Prefer strategies the playbook marks as verified. Avoid entries marked AVOID.
+   New rules are composed, never coded: compose_block takes a constraint-algebra spec (read the page
+   algebra/README via query_knowledge first). An invalid spec is refused before solving.
 6. When you cannot improve further, or after a few non-improving tries, call finish with an honest outcome.
 Keep reasoning short. Call one tool at a time."""
 

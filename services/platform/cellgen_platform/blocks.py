@@ -11,6 +11,7 @@ A block is identified by its ``@constraint(id=...)``.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -35,9 +36,10 @@ def scan_source(source: str) -> list[dict]:
 
 
 class BlockLibrary:
-    def __init__(self, dirs: list[Path], artifacts: Callable[[], list[dict]] | None = None):
+    def __init__(self, dirs: list[Path], artifacts: Callable[[], list[dict]] | None = None, algebra=None):
         self.dirs = dirs
         self.artifacts = artifacts or (lambda: [])
+        self.algebra = algebra  # AlgebraLibrary: blocks written as data
 
     def list(self) -> list[dict]:
         out: dict[str, dict] = {}
@@ -57,9 +59,23 @@ class BlockLibrary:
                     out[info["id"]] = {**info, "origin": f"artifact:{art.get('name', art.get('_id'))}",
                                        "path": Path(plugin["path"]).name, "source": plugin["source"],
                                        "artifact_id": art.get("_id")}
+        for b in out.values():
+            b.setdefault("kind", "python")
+        if self.algebra is not None:
+            try:
+                for a in self.algebra.list():
+                    out[a["id"]] = {"id": a["id"], "kind": "algebra", "description": a["description"],
+                                    "stage": a["stage"], "origin": f"algebra:{a['origin']}", "path": a["file"],
+                                    "source": json.dumps(a["spec"], ensure_ascii=False, indent=2),
+                                    "artifact_id": None, "canonical": a["canonical"], "valid": a["valid"],
+                                    "replaces": a["replaces"], "proof": a["proof"]}
+            except Exception:
+                pass  # the engine's algebra package is optional for Python blocks
         return sorted(out.values(), key=lambda b: b["id"])
 
     def resolve(self, block_id: str) -> Block:
+        if self.algebra is not None and self.algebra.get(block_id) is not None:
+            return self.algebra.block(block_id)
         for b in self.list():
             if b["id"] == block_id:
                 return Block(id=b["id"], source=b["source"], path=b["path"], artifact_id=b["artifact_id"])

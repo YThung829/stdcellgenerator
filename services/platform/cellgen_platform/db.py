@@ -152,6 +152,24 @@ CREATE TABLE IF NOT EXISTS eval_runs (
     episodes        TEXT NOT NULL DEFAULT '[]',
     status          TEXT NOT NULL DEFAULT 'running'
 );
+-- constraint algebra: equivalence proofs and the 補積木 queue
+CREATE TABLE IF NOT EXISTS block_proofs (
+    id              TEXT PRIMARY KEY,
+    spec_id         TEXT NOT NULL,
+    builtin_id      TEXT NOT NULL,
+    preset          TEXT NOT NULL,
+    verdict         TEXT NOT NULL,          -- equivalent | different | vacuous | stopped
+    cells           TEXT NOT NULL,          -- per-cell baseline / control / candidate
+    created_at      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS primitive_requests (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    primitive       TEXT NOT NULL,
+    spec_id         TEXT,
+    author          TEXT,
+    episode_id      TEXT,
+    created_at      REAL NOT NULL
+);
 -- full-text index over everything the explicit brain knows
 CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
     doc_id UNINDEXED, kind UNINDEXED, title, body, tokenize = 'trigram'

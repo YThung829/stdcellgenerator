@@ -140,8 +140,16 @@ async def list_sandboxes(request: Request):
 
 @app.post("/api/sandboxes", status_code=201)
 async def create_sandbox(body: CreateSandbox, request: Request):
-    return await service(request).create(
-        sandbox_id=body.sandbox_id, restore_from=body.restore_from)
+    try:
+        return await service(request).create(
+            sandbox_id=body.sandbox_id, restore_from=body.restore_from)
+    except FileNotFoundError as exc:
+        # The local backend runs `opencode serve`; without the binary the
+        # workspace cannot start. Say so, instead of a bare 500 (which the
+        # browser reports as "cannot reach the API").
+        raise HTTPException(
+            503, f"the sandbox needs the opencode CLI, which was not found ({exc}). "
+                 "Install it (npm i -g opencode-ai) or set CELLGEN_OPENCODE_BIN.") from exc
 
 
 @app.get("/api/sandboxes/{sandbox_id}")

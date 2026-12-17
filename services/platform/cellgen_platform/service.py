@@ -59,6 +59,7 @@ class ActionService:
         # and to answer the read-only queries that need the brains.
         self.on_finish: list[Callable[[str], None]] = []
         self.knowledge_query: Callable[[str, int, dict], dict] | None = None
+        self.compose_block: Callable[[dict, str | None, str, str], dict] | None = None
         self.effect_predictor: Callable[[dict, dict], list[dict]] | None = None
         self.progress: dict[str, str] = {}
 
@@ -227,7 +228,9 @@ class ActionService:
             ctx = A.Context(
                 last_res=_path(last, "res"), last_var=_path(last, "var"),
                 last_layout=(last or {}).get("layout"),
-                resolve_block=self.blocks.resolve, resolve_netlist=self.netlist_exists)
+                resolve_block=self.blocks.resolve, resolve_netlist=self.netlist_exists,
+                compose_block=(None if self.compose_block is None else
+                               lambda spec, replaces: self.compose_block(spec, replaces, operator, episode_id)))
             try:
                 new_cfg = adef.apply(cfg, parsed, ctx)
             except A.ActionError as exc:

@@ -183,7 +183,12 @@ class LocalAgent:
         self.epsilon = epsilon
         self.use_explicit = use_explicit
         self.use_implicit = use_implicit
-        self.tools = A.tool_schemas()
+        # An ablation must remove the brain, not only its briefing: without the
+        # explicit brain there is no query_knowledge, without the implicit one
+        # no predict_effects.
+        self.blocked = ({"query_knowledge"} if not use_explicit else set()) | \
+                       ({"predict_effects"} if not use_implicit else set())
+        self.tools = [t for t in A.tool_schemas() if t["function"]["name"] not in self.blocked]
 
     def brief(self, episode_id: str) -> str:
         st = self.service.state(episode_id)
@@ -233,6 +238,8 @@ class LocalAgent:
                 try:
                     args = fn.get("arguments") or {}
                     args = json.loads(args) if isinstance(args, str) else args
+                    if name in self.blocked:
+                        raise ValueError(f"{name} is not available in this run")
                     out = svc.execute(episode_id, name, args, "local_model", note=content[:500])
                     payload = _compact(out)
                     if (out.get("result") or {}).get("status"):

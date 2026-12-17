@@ -330,3 +330,17 @@ def test_a_relaxed_rule_is_not_a_verified_result(svc):
     assert r["verifier"]["checks"]["rules_intact"]["relaxed"] == ["placement.diffusion_alignment"]
     svc.execute(eid, "restore_rule", {"rule_id": "placement.diffusion_alignment"})
     assert svc.execute(eid, "solve_full", {})["result"]["verifier"]["pass"]
+
+
+def test_ablated_agent_has_no_brain_tools(svc, platform):
+    from cellgen_platform.agent import LocalAgent
+
+    pure = LocalAgent(svc, platform.knowledge, platform.predictor, FakeLLM([]), use_explicit=False, use_implicit=False)
+    names = {t["function"]["name"] for t in pure.tools}
+    assert "query_knowledge" not in names and "predict_effects" not in names
+    eid = svc.create_episode(task="x", operator="local_model", config={"cell": "INV_X1"})["id"]
+    LocalAgent(svc, platform.knowledge, platform.predictor,
+               FakeLLM([("query_knowledge", {"query": "x"}), ("finish", {"outcome": "abandoned"})]),
+               use_explicit=False, use_implicit=False).run(eid, "x")
+    assert "not available" in [m for m in svc.messages(eid) if m["role"] == "tool"][0]["content"]
+    assert not [e for e in svc.events(eid) if e["action"] == "query_knowledge"]

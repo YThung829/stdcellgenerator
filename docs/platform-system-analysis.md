@@ -395,3 +395,18 @@ reward ＝ 驗證器結果＋Δobjective。
 | LHQ／XOR2AOI22／DFFHQN | 4–8 | INFEASIBLE | 60 秒內 FEASIBLE／UNKNOWN |
 
 剩下的 INFEASIBLE 是真正的可繞性問題：寬度相同、都合法的擺放裡，有些因為 gate cut 的位置而繞不出來。單純對擺放局部開窗重解（`resolve_window`，半寬）救不回來，因為壞掉的是全域的 gate 順序。這正是 agent 要學的：大 cell 一次全解太慢、先擺後繞又常常繞不通，兩者之間要靠經驗挑擺放。
+
+### 11.1 乾淨重跑後的四組比較（2026-12-18 03:16–03:36）
+
+舊資料搬到 `data/platform-before-placementfix`。新資料先跑 20 個探索 episode（訓練 cell 共 10 顆），再用中型測試 cell 跑四組，每組最多 10 步，qwen3:8b，context 16k。
+
+| 變體 | 驗證通過 | 平均步數 | AOI21 | OAI22 | NOR4 | AND3 | XOR2 | 求解總時間 |
+|---|---|---|---|---|---|---|---|---|
+| scripted | 5/5 | 7.0 | 5067 | 7087 | 7069 | 7059 | 9224 | 145 s |
+| llm_pure | 5/5 | 3.6 | 5067 | 7087 | 7069 | 7059 | 9224 | 86 s |
+| llm_explicit | 5/5 | 7.0 | 5067 | 7087 | 7069 | 7059 | 9224 | 164 s |
+| llm_both | 5/5 | 6.6 | 5067 | 7087 | 7069 | 7059 | 9224 | 181 s |
+
+**這組測試分不出好壞。** 這五顆 cell 在時限內，`solve_full` 第一步就證到 OPTIMAL，之後再怎麼調都不可能更好，所以四組分數完全一樣。有大腦的兩組照著 playbook 多試了幾步（route_with_placement、dummy slot、改權重），只是多花時間。不帶大腦的那組最快收手。這不能拿來說「大腦沒用」，只說明測試題太簡單。
+
+**真正分得出高下的 cell** 是 60 秒內 `solve_full` 證不到最佳解的那些：LHQ_X1（FEASIBLE 17286）、DFFHQN_X1、XOR2AOI22_X1、NAND2NAND2AND2OR2_X1（UNKNOWN）。這些 cell 在 60 秒內先擺後繞也都繞不出來。下一版 eval 應該換成這類 cell，加長每步時限，並把「花多少求解秒數才拿到第一個驗證過的版圖」列為主要指標。

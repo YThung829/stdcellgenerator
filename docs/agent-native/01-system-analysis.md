@@ -108,6 +108,7 @@ Relation  ::= count(S) {<=,>=,==} k
             | symmetric(S1,S2,axis)      | exclusive(S1,S2)
             | enclosed(S1,S2,margin)     | ordered(S1,S2,axis)
             | implies(A,B)               | connected(net,S)
+            | iff(name, A)                # 把關係具名成變數供後續引用 ※見下
 
 Scope     ::= forall(v in S) | exists(v in S) | per(row|col|net|instance)
 
@@ -147,7 +148,35 @@ Strength  ::= hard | soft(weight)
 
 #### 風險
 
-這是整個設計裡最可能做砸的一塊。primitive 選太少 → 什麼都組不出來；選太多 → 跟寫 Python 沒兩樣。**對策：** 不要憑空設計，先把 repo 現有的 built-in constraints 全部手動改寫成代數形式，看需要多少 primitive 才能覆蓋。覆蓋不了的就是真正要新增的 —— 這是一個可以在兩三天內做完、而且結論可信的前置實驗。
+這是整個設計裡最可能做砸的一塊。primitive 選太少 → 什麼都組不出來；選太多 → 跟寫 Python 沒兩樣。
+
+#### ✅ 覆蓋率實驗已完成，結論在此
+
+本文初稿建議「先做覆蓋率實驗再定 primitive 清單」。**實驗已做完**，完整報告見
+[`tools/constraint-algebra/README.md`](../../tools/constraint-algebra/README.md)，可用
+`python tools/constraint-algebra/coverage.py` 重算、`--verify` 對照原始碼。
+
+把三個架構的 50 條 built-in constraint 逐一改寫後：
+
+| 分類 | 數量 | 占比 |
+|---|---:|---:|
+| 可組合（不必寫 code） | 20 | 40% |
+| 需補 primitive | 16 | 32% |
+| 模型骨架（**設計上不進代數**） | 9 | 18% |
+| 非 constraint（建變數／剪域／目標界） | 5 | 10% |
+
+**覆蓋率 = 20/36 = 56%**（分母只算代數該負責的規則層）。整套代數**只要 16 個
+primitive**：已用到 10 個，要新增 6 個。
+
+實驗推翻了上面提案的一個缺漏：**原本只有 `implies`，但 engine 大量使用雙條件
+reification**（sharing 變數 ⟺ 幾何條件），單向蘊含表達不了。`iff` 一個就擋住
+7 條，比其他五個加起來還多 —— 所以上面的 Relation 清單已補上它。
+
+另一個發現同樣重要：**28% 的 built-in 根本不該進代數**（模型骨架 + 非 constraint）。
+代數不必是通用的，只要覆蓋規則層。這讓 primitive 數量壓得住。
+
+分階段建議：先做 `iff` + `segment_end` + `run_length`，三個換到 **89%**；
+剩下三個邊際效益遞減，等真的遇到再補，正好當「補積木」流程的第一批練習題。
 
 ### 2.3 重播假設不成立，資料設計要跟著改
 
@@ -356,7 +385,7 @@ episode 資料庫
 
 | # | 問題 | 為什麼現在就要決定 |
 |---|---|---|
-| 1 | **積木代數的 primitive 清單**（建議先做 §2.2 的覆蓋率前置實驗再定） | 它決定了 action space、RL masking、知識表示，**改動成本最高** |
+| 1 | **積木代數的 primitive 清單** —— ✅ 覆蓋率實驗已完成，提案為 16 個（10 已用 + 6 新增），先做 `iff`/`segment_end`/`run_length` 三個到 89%。**待你確認這個清單** | 它決定了 action space、RL masking、知識表示，**改動成本最高** |
 | 2 | **接受 §2.3 的方案 B（存解向量）嗎？** | 決定資料 schema；現在不定，後面整批資料要重收 |
 | 3 | 第一個試驗問題：電晶體層級 cell／SRAM 周邊／routing 視窗修復？ | 決定 grid 規模與 action 粒度 |
 | 4 | PDK：開源（SKY130 等）還是公司內部？ | 決定雲端老師能不能用（保密邊界） |
@@ -369,7 +398,7 @@ episode 資料庫
 
 兩個都很便宜，但各自能擋掉一個高成本的錯誤方向：
 
-1. **積木覆蓋率實驗（2～3 天）** — 把 repo 現有 built-in constraints 全部手改成代數形式，數需要多少 primitive。結論直接定案問題 1。
+1. ~~**積木覆蓋率實驗**~~ — ✅ **已完成**，見 [`tools/constraint-algebra/`](../../tools/constraint-algebra/)。結論：覆蓋率 56%，需 16 個 primitive。
 2. **Ollama adapter spike（半天）** — 驗證 `Modelfile` 的 `ADAPTER` 吃不吃得下你們訓出來的 LoRA。不通的話 serving 要改用 vLLM，這會影響 M24/M26 的整個設計。
 
 ---
@@ -378,7 +407,7 @@ episode 資料庫
 
 | 風險 | 影響 | 對策 |
 |---|---|---|
-| **積木代數設計失敗** | 退化成 agent 寫 Python，失去驗證與 masking | 先做覆蓋率實驗；primitive 寧少勿多 |
+| **積木代數設計失敗** | 退化成 agent 寫 Python，失去驗證與 masking | ✅ 覆蓋率實驗已完成（56%／16 個 primitive）；primitive 寧少勿多 |
 | **重播假設錯誤**（已實測） | 資料設計錯誤，reward 飄移 | §2.3 方案 B；reward 只從儲存結果算 |
 | Ollama adapter 不可用 | 隱式大腦無法上線 | 半天 spike 先驗；備案 vLLM |
 | CP-SAT 規模上限 | 問題一大就解不動 | 限定 cell／小區塊／視窗；每次求解設時間上限 |

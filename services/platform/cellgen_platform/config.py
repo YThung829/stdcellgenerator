@@ -28,6 +28,10 @@ class Settings:
     llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", "http://localhost:11434/v1"))
     llm_model: str = field(default_factory=lambda: _env("AGENT_MODEL", "qwen3:8b"))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "ollama"))
+    # Ollama loads models with a 4096-token context by default; the tool list
+    # alone is ~3.5k tokens, so the prompt would be silently truncated. Only
+    # Ollama's native API accepts num_ctx, so the client uses it when it can.
+    llm_num_ctx: int = field(default_factory=lambda: int(_env("LLM_NUM_CTX", "16384")))
     # The LLM reflector costs a model call per episode; off by default so the
     # knowledge loop never competes with other GPU work unless asked to.
     llm_reflector: bool = field(default_factory=lambda: _env("LLM_REFLECTOR", "0") == "1")

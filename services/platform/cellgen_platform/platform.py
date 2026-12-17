@@ -80,7 +80,7 @@ class Platform:
 
     def chat_client(self, model: str | None = None) -> ChatClient:
         s = self.settings
-        return ChatClient(s.llm_base_url, model or s.llm_model, s.llm_api_key)
+        return ChatClient(s.llm_base_url, model or s.llm_model, s.llm_api_key, num_ctx=s.llm_num_ctx)
 
     def rules(self) -> list[dict]:
         try:

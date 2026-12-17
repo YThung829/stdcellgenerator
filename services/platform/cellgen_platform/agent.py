@@ -76,13 +76,26 @@ class AgentRun:
 class ChatClient:
     """Minimal OpenAI-compatible client (httpx; no SDK dependency)."""
 
-    def __init__(self, base_url: str, model: str, api_key: str = "ollama", timeout: float = 600):
+    def __init__(self, base_url: str, model: str, api_key: str = "ollama", timeout: float = 600,
+                 num_ctx: int | None = None):
         self.base_url = os.environ.get("AGL_OPENAI_BASE_URL") or base_url
         self.model = model
         self.api_key = os.environ.get("AGL_KEY") or api_key
         self.timeout = timeout
+        self.num_ctx = num_ctx
+        self.last_usage: dict = {}
+        # Ollama's OpenAI-compatible endpoint cannot set the context size, its
+        # native one can. Behind a training gateway (AGL) stay on /v1.
+        self.ollama_root = None
+        if num_ctx and not os.environ.get("AGL_OPENAI_BASE_URL"):
+            root = self.base_url.rstrip("/")
+            root = root[:-3] if root.endswith("/v1") else root
+            if ":11434" in root or os.environ.get("CELLGEN_LLM_OLLAMA") == "1":
+                self.ollama_root = root
 
     def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3) -> dict:
+        if self.ollama_root:
+            return self._chat_ollama(messages, tools, temperature)
         body = {"model": self.model, "messages": messages, "temperature": temperature, "stream": False}
         if tools:
             body["tools"] = tools
@@ -90,6 +103,37 @@ class ChatClient:
                        headers={"Authorization": f"Bearer {self.api_key}"})
         r.raise_for_status()
         return r.json()["choices"][0]["message"]
+
+    def _chat_ollama(self, messages: list[dict], tools: list[dict] | None, temperature: float) -> dict:
+        """Ollama /api/chat with num_ctx; returns an OpenAI-shaped message."""
+        native = []
+        for m in messages:
+            n = {"role": m["role"], "content": m.get("content") or ""}
+            if m.get("tool_calls"):
+                n["tool_calls"] = [{"function": {"name": c["function"]["name"], "arguments": (
+                    json.loads(c["function"]["arguments"]) if isinstance(c["function"].get("arguments"), str)
+                    else c["function"].get("arguments") or {})}} for c in m["tool_calls"]]
+            if m["role"] == "tool" and m.get("name"):
+                n["tool_name"] = m["name"]
+            native.append(n)
+        body = {"model": self.model, "messages": native, "stream": False,
+                "options": {"temperature": temperature, "num_ctx": self.num_ctx}}
+        if tools:
+            body["tools"] = tools
+        r = httpx.post(f"{self.ollama_root}/api/chat", json=body, timeout=self.timeout)
+        r.raise_for_status()
+        data = r.json()
+        self.last_usage = {"prompt_tokens": data.get("prompt_eval_count"), "completion_tokens": data.get("eval_count"),
+                           "num_ctx": self.num_ctx}
+        msg = data.get("message") or {}
+        out = {"role": "assistant", "content": msg.get("content") or ""}
+        calls = msg.get("tool_calls") or []
+        if calls:
+            out["tool_calls"] = [{"id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                                  "function": {"name": c["function"]["name"],
+                                               "arguments": json.dumps(c["function"].get("arguments") or {})}}
+                                 for c in calls]
+        return out
 
     def complete(self, prompt: str) -> str:
         return self.chat([{"role": "user", "content": prompt}]).get("content") or ""
@@ -219,6 +263,12 @@ class LocalAgent:
                 svc.close(episode_id, "abandoned", "stopped by user", "local_model")
                 return
             reply = self.client.chat(msgs, self.tools)
+            usage = getattr(self.client, "last_usage", None) or {}
+            if usage.get("prompt_tokens") and usage.get("num_ctx") and usage["prompt_tokens"] > 0.9 * usage["num_ctx"]:
+                # Past this point Ollama drops the oldest tokens -- the system prompt first.
+                logger.warning(f"[{episode_id}] prompt {usage['prompt_tokens']} tokens near context {usage['num_ctx']}")
+                if run:
+                    run.log.append(f"warning: prompt {usage['prompt_tokens']} tokens near the {usage['num_ctx']} context")
             content = _strip_think(reply.get("content") or "")
             calls = reply.get("tool_calls") or []
             svc.record_message(episode_id, "assistant", content, tool_calls=calls or None, model=self.client.model)

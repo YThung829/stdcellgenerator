@@ -165,6 +165,9 @@ class Knowledge:
         ep = service.episode(episode_id, full=True)
         if "replay" in ep.get("tags", []):
             return {"skipped": "replay"}
+        if ep.get("split") == "test":
+            # Held-out evaluation episodes must not teach the brain the exam.
+            return {"skipped": "test split"}
         ops = Counter()
         prev_named = None
         cfg = ep["initial_config"]
@@ -439,7 +442,8 @@ class Knowledge:
     def lint(self, service) -> dict:
         """Recount every entry from the episode database and flag what is off."""
         recount: dict[tuple, Counter] = {}
-        closed = self.db.query("SELECT id FROM episodes WHERE status != 'open' AND tags NOT LIKE '%replay%'")
+        closed = self.db.query("SELECT id FROM episodes WHERE status != 'open' AND tags NOT LIKE '%replay%'"
+                               " AND split != 'test'")
         for row in closed:
             ep = service.episode(row["id"], full=True)
             netlist = service._netlist_stats(ep["initial_config"])

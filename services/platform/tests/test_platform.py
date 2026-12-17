@@ -308,3 +308,15 @@ def test_weights_reset_to_the_architecture_default(svc):
     svc.execute(eid, "set_objective_weights", {"via_cost": 2, "reset_others": True})
     ov = svc.state(eid)["config"]["overrides"]
     assert ov.get("via_cost") == 2 and "metal_cost" not in ov
+
+
+def test_test_split_episodes_do_not_teach_the_brain(svc, platform):
+    for _ in range(3):
+        eid = svc.create_episode(task="t", config={"cell": "INV_X1"}, split="test")["id"]
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "finish", {"outcome": "success"})
+    assert platform.knowledge.playbook() == []
+    assert platform.db.one("SELECT COUNT(*) AS n FROM cases")["n"] == 0
+    assert not platform.knowledge.lint(svc)["flagged"]

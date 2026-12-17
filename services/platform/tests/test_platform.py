@@ -300,3 +300,11 @@ def test_agl_reward_is_verifier_gated():
         {"result": {"status": "OPTIMAL", "objective": 100.0}}, {"result": {"status": "OPTIMAL", "objective": 90.0}}]}
     assert reward_of(ok) == pytest.approx(0.1 + 0.9 * 0.5)
     assert reward_of({"state": {"best_result": {"verifier": {"pass": False}}}, "events": []}) == -1.0
+
+
+def test_weights_reset_to_the_architecture_default(svc):
+    eid = new(svc)
+    svc.execute(eid, "set_objective_weights", {"via_cost": 8, "metal_cost": 2})
+    svc.execute(eid, "set_objective_weights", {"via_cost": 2, "reset_others": True})
+    ov = svc.state(eid)["config"]["overrides"]
+    assert ov.get("via_cost") == 2 and "metal_cost" not in ov

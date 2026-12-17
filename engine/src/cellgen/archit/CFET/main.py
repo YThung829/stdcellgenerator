@@ -913,6 +913,14 @@ class CFET:
 
         bpc_idx = self.lgg.layer_index("BPC")
         m0_idx = self.lgg.layer_index("M0")
+        # Defaults: via 5, BPC<->M0 long via 20 (4 x via), wire 1. cell_config
+        # via_cost / virtual_edge_cost / metal_cost override them when set.
+        via_cost = config.edge_cost(self.cell_config, "via_cost", 5)
+        long_via_cost = config.edge_cost(self.cell_config, "virtual_edge_cost", 4 * via_cost)
+        wire_cost = config.edge_cost(self.cell_config, "metal_cost", 1)
+        # cfet_hpwl_via_cost_tightening bounds the objective with the cheapest
+        # via, so it must see the same numbers as the edges.
+        self.min_via_cost = min(via_cost, long_via_cost)
         for u_edge, v_edge in self.lgg.edges():
             edge_var = self.opt.NewBoolVar(f"edge_{u_edge}_{v_edge}")
             self.edge_vars[(u_edge, v_edge)] = edge_var
@@ -920,15 +928,12 @@ class CFET:
             if u_edge[0] != v_edge[0]:
                 # BPC<->M0 (long via) is expensive - penalize to prefer MIV path
                 if {u_edge[0], v_edge[0]} == {bpc_idx, m0_idx}:
-                    self.edge_to_cost[(u_edge, v_edge)] = 20
+                    self.edge_to_cost[(u_edge, v_edge)] = long_via_cost
                 else:
-                    self.edge_to_cost[(u_edge, v_edge)] = 5
+                    self.edge_to_cost[(u_edge, v_edge)] = via_cost
             else:
-                # CFET FLAG: flat wire cost (placement / top routing layers == 1 too)
-                if u_edge[0] in placement_layer_indices or u_edge[0] == top_routing_layer_idx:
-                    self.edge_to_cost[(u_edge, v_edge)] = 1
-                else:
-                    self.edge_to_cost[(u_edge, v_edge)] = 1
+                # CFET FLAG: flat wire cost (placement / top routing layers alike)
+                self.edge_to_cost[(u_edge, v_edge)] = wire_cost
 
     def _init_SON_positions(self):
         # allow pin access at M0 / M1 / M2; CFET uses M1 SONs

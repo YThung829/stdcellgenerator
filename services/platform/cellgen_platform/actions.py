@@ -138,9 +138,12 @@ class DummySlots(BaseModel):
 
 
 class ObjectiveWeights(BaseModel):
-    metal_cost: int | None = Field(None, ge=0, le=100, description="Same-layer wire edge cost (default 1)")
-    via_cost: int | None = Field(None, ge=0, le=100, description="Via edge cost (default 3)")
-    virtual_edge_cost: int | None = Field(None, ge=0, le=100, description="Virtual jump edge cost (default 5)")
+    metal_cost: int | None = Field(None, ge=0, le=100, description="Same-layer wire edge cost (architecture default 1)")
+    via_cost: int | None = Field(None, ge=0, le=100,
+                                 description="Via edge cost (architecture default: FinFET 5, CFET 5, QFET 3)")
+    virtual_edge_cost: int | None = Field(None, ge=0, le=100, description=(
+        "Long jump cost: QFET non-adjacent virtual edges (default 5), CFET BPC-M0 long vias (default 4 x via)"))
+    reset_others: bool = Field(False, description="Weights not given here return to the architecture default")
 
 
 class SolverOption(BaseModel):
@@ -296,9 +299,11 @@ def _dummy(cfg: ModelConfig, p: DummySlots, ctx: Context) -> ModelConfig:
 @action("set_objective_weights", 1, "Change the routing cost weights (wire vs via vs virtual edges).", ObjectiveWeights)
 def _weights(cfg: ModelConfig, p: ObjectiveWeights, ctx: Context) -> ModelConfig:
     ov = dict(cfg.overrides)
-    for k, v in p.model_dump().items():
+    for k, v in p.model_dump(exclude={"reset_others"}).items():
         if v is not None:
             ov[k] = v
+        elif p.reset_others:
+            ov.pop(k, None)
     return cfg.model_copy(update={"overrides": ov})
 
 
@@ -373,7 +378,7 @@ CANDIDATES: list[tuple[str, dict]] = [
     ("route_with_placement", {}),
     ("enable_dummy_slots", {"count": 1}),
     ("enable_dummy_slots", {"count": 2}),
-    ("set_objective_weights", {"via_cost": 5}),
+    ("set_objective_weights", {"via_cost": 8}),
     ("set_objective_weights", {"via_cost": 2}),
     ("set_objective_weights", {"metal_cost": 2}),
     ("set_solver_option", {"key": "limit_m2_usage", "value": False}),

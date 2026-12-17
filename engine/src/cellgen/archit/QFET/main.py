@@ -777,7 +777,7 @@ class QFET:
     def _cfg_get(self, key, default):
         """Read cell_config[key]['value'] with a default; treat missing keys as default."""
         entry = self.cell_config.get(key)
-        if isinstance(entry, dict) and "value" in entry:
+        if isinstance(entry, dict) and entry.get("value") is not None:
             return entry["value"]
         return default
 

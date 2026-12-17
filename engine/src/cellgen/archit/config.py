@@ -147,16 +147,19 @@ def generate_config(track, tech, height_config, circuit_names, output_dir,
             "info": "[TECH] Use LIG as a routing resource"
         },
         "metal_cost": {
-            "value": 1,
-            "info": "[COST] Per-edge cost for same-layer wire edges"
+            "value": None,
+            "info": "[COST] Per-edge cost for same-layer wire edges. "
+                    "null = the architecture's own cost model (FinFET/CFET/QFET wire 1)"
         },
         "via_cost": {
-            "value": 3,
-            "info": "[COST] Per-edge cost for adjacent-layer via edges"
+            "value": None,
+            "info": "[COST] Per-edge cost for via (cross-layer) edges. "
+                    "null = the architecture's own cost model (FinFET 5, CFET 5, QFET 3)"
         },
         "virtual_edge_cost": {
-            "value": 5,
-            "info": "[COST] Per-edge cost for non-adjacent virtual jump edges (VL)"
+            "value": None,
+            "info": "[COST] Per-edge cost for long/virtual jumps: QFET non-adjacent VL edges, "
+                    "CFET BPC<->M0 long vias. null = architecture default (QFET 5, CFET 4 x via cost)"
         },
         "append_gds": {
             "value": True,
@@ -576,3 +579,20 @@ if __name__ == "__main__":
         overrides=overrides, force=args.force,
     )
 
+
+
+def edge_cost(cell_config, key, default):
+    """An edge-cost knob (metal_cost / via_cost / virtual_edge_cost).
+
+    ``null`` (the template default) means "use the architecture's own cost
+    model", so a run that does not set the knob gets exactly the costs the
+    architecture always had; an explicit value replaces it.
+    """
+    entry = cell_config.get(key) if isinstance(cell_config, dict) else None
+    value = entry.get("value") if isinstance(entry, dict) else None
+    if value is None:
+        return default
+    value = int(value)
+    if value < 0:
+        raise SystemExit(f"{key} must be >= 0, got {value}")
+    return value

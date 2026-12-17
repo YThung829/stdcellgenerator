@@ -2153,7 +2153,7 @@ def cfet_hpwl_via_cost_tightening(cfet):
     cfet.opt.log_comment("HPWL via cost tightening for CFET (conditional on sharing)")
     pmos_layer_idx = cfet.lgg.layer_index(cfet.pmos_layer)
     nmos_layer_idx = cfet.lgg.layer_index(cfet.nmos_layer)
-    via_cost = 5  # from _init_edge_vars
+    via_cost = getattr(cfet, "min_via_cost", 5)  # cheapest via, from _init_edge_vars
 
     # Build a dynamic via cost: sum of (2 * via_cost) for each non-shared cross-device flow
     # Use integer variables: per-flow via cost is 2*via_cost if not shared, 0 if shared

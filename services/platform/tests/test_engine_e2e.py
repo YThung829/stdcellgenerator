@@ -19,3 +19,14 @@ def test_real_engine_episode(tmp_path):
     svc.execute(eid, "finish", {"outcome": "success", "summary": "e2e"})
     assert svc.episode(eid)["status"] == "success"
     assert p.db.one("SELECT COUNT(*) AS n FROM cases")["n"] == 1
+
+
+def test_cost_weights_reach_the_engine(tmp_path):
+    """FinFET once ignored via_cost: every weight action was a silent no-op."""
+    p = Platform(Settings(data_dir=tmp_path / "data", engine_src=REPO_ROOT / "engine"))
+    svc = p.service
+    eid = svc.create_episode(task="weights", config={"cell": "NAND2_X1", "time_limit": 60})["id"]
+    base = svc.execute(eid, "solve_full", {})["result"]["objective"]
+    svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+    cheap = svc.execute(eid, "route_with_placement", {})["result"]["objective"]
+    assert cheap < base, (base, cheap)

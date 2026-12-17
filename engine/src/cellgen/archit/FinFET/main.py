@@ -1240,14 +1240,18 @@ class FinFET:
 
         FinFET cost model:
             via (cross-layer) -> 5;  wire (same layer) -> 1.
+        cell_config ``via_cost`` / ``metal_cost`` override these when set
+        (null keeps the defaults above, so existing results are unchanged).
         """
-        self.opt.log_comment("Edge variables")
+        via_cost, wire_cost = config.edge_cost(self.cell_config, "via_cost", 5), \
+            config.edge_cost(self.cell_config, "metal_cost", 1)
+        self.opt.log_comment(f"Edge variables (via cost {via_cost}, wire cost {wire_cost})")
         for u_edge, v_edge in self.lgg.edges():
             self.edge_vars[(u_edge, v_edge)] = self.opt.NewBoolVar(f"edge_{u_edge}_{v_edge}")
             if u_edge[0] != v_edge[0]:
-                self.edge_to_cost[(u_edge, v_edge)] = 5
+                self.edge_to_cost[(u_edge, v_edge)] = via_cost
             else:
-                self.edge_to_cost[(u_edge, v_edge)] = 1
+                self.edge_to_cost[(u_edge, v_edge)] = wire_cost
 
     def _init_SON_positions(self):
         """

@@ -157,10 +157,9 @@ class ScriptedPolicy:
 
 def _restore(service, episode_id: str, cfg: dict, op: str) -> None:
     ov = cfg.get("overrides", {})
+    # Unset weights go back to the architecture's own cost model.
     weights = {k: ov.get(k) for k in ("metal_cost", "via_cost", "virtual_edge_cost")}
-    defaults = {"metal_cost": 1, "via_cost": 3, "virtual_edge_cost": 5}
-    service.execute(episode_id, "set_objective_weights",
-                    {k: (v if v is not None else defaults[k]) for k, v in weights.items()}, op,
+    service.execute(episode_id, "set_objective_weights", {**weights, "reset_others": True}, op,
                     note="undo regression")
     if "insert_num_db" in ov:
         service.execute(episode_id, "enable_dummy_slots", {"count": ov["insert_num_db"]}, op, note="undo")

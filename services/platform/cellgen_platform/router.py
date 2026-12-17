@@ -493,10 +493,10 @@ def start_sweep(body: SweepIn, request: Request):
         for variant in body.variants:
             if stop():
                 break
-            w = {k: v for k, v in variant.items() if k in weights_keys}
+            # Only the weights this variant names; the others go back to the
+            # architecture's own cost model (FinFET via 5, CFET via 5/20, QFET 1/3/5).
             svc.execute(ep["id"], "set_objective_weights",
-                        {"metal_cost": w.get("metal_cost", 1), "via_cost": w.get("via_cost", 3),
-                         "virtual_edge_cost": w.get("virtual_edge_cost", 5)}, "human")
+                        {k: variant.get(k) for k in weights_keys} | {"reset_others": True}, "human")
             for k, v in variant.items():
                 if k not in weights_keys:
                     svc.execute(ep["id"], "set_solver_option", {"key": k, "value": v}, "human")

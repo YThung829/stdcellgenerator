@@ -596,3 +596,10 @@ def edge_cost(cell_config, key, default):
     if value < 0:
         raise SystemExit(f"{key} must be >= 0, got {value}")
     return value
+
+
+def routing_enabled(cell_config) -> bool:
+    """``enable_routing`` (default True); False builds a placement-only model."""
+    entry = cell_config.get("enable_routing") if isinstance(cell_config, dict) else None
+    value = entry.get("value") if isinstance(entry, dict) else None
+    return True if value is None else bool(value)

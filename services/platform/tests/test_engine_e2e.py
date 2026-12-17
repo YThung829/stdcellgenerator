@@ -34,3 +34,16 @@ def test_cost_weights_reach_the_engine(tmp_path):
     # ... but cannot grade itself: re-costed at reference via cost the layout is no better.
     assert cheap["objective"] >= base, (base, cheap)
     assert cheap["metrics"]["score_exact"]
+
+
+def test_placement_only_is_fast_and_legal(tmp_path):
+    """FinFET ignored enable_routing (placement-only built the whole router);
+    then, skipping routing, it also dropped gate-sharing legality and OAI22's
+    'optimal placement' could not be routed. Both fixed."""
+    p = Platform(Settings(data_dir=tmp_path / "data", engine_src=REPO_ROOT / "engine"))
+    svc = p.service
+    eid = svc.create_episode(task="two-stage", config={"cell": "OAI22_X1", "time_limit": 60})["id"]
+    plc = svc.execute(eid, "solve_placement_only", {})["result"]
+    assert plc["status"] == "OPTIMAL" and plc["walltime"] < 30
+    routed = svc.execute(eid, "route_with_placement", {})["result"]
+    assert routed["status"] in ("OPTIMAL", "FEASIBLE"), routed["error"]

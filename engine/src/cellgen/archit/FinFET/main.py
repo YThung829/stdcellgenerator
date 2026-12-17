@@ -7,6 +7,7 @@ from loguru import logger
 from ortools.sat.python import cp_model
 
 from src.cellgen.archit import config
+from src.cellgen.archit.config import routing_enabled as _routing_enabled
 from src.cellgen.archit.FinFET.tech import FinFET_Tech
 from src.cellgen.archit.FinFET.util import write_finfet_result
 from src.cellgen.core import accelerate
@@ -293,6 +294,15 @@ class FinFET:
         plugins.run_stage(self, "pre_placement")
         self._placement_constraints()
         plugins.run_stage(self, "post_placement")
+        if not _routing_enabled(self.cell_config):
+            # Placement-only solve (enable_routing=False). Routing is skipped,
+            # but the routing stage also holds rules that make a placement
+            # physically legal (gate sharing per column, gate-cut windows, LISD
+            # sharing); without them the "optimal placement" can be one no
+            # routing can realise. Those are kept.
+            logger.info("\t==\tenable_routing=False: placement-only model (placement-legality rules kept)")
+            self._placement_legality_constraints()
+            return
         plugins.run_stage(self, "pre_routing")
         self._routing_constraints()
         plugins.run_stage(self, "post_routing")
@@ -1584,6 +1594,13 @@ class FinFET:
         apply(self, plc.pairwise_diffusion_sharing)
         apply(self, plc.pairwise_lisd_sharing)
         apply(self, plc.pairwise_gate_sharing)
+
+    def _placement_legality_constraints(self):
+        """The routing-stage rules that only constrain placement (placement-only mode)."""
+        apply(self, rt.bind_gate_sharing_to_columns, db_as_gs=True)
+        self.min_gate_cut_len = self.cell_config["minimum_gate_cut_length"]["value"]
+        apply(self, rt.gate_cut_window)
+        apply(self, rt.bind_lisd_sharing_to_columns)
 
     def _routing_constraints(self):
         """

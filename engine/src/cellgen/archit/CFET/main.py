@@ -48,6 +48,7 @@ from loguru import logger
 from ortools.sat.python import cp_model
 
 from src.cellgen.archit import config
+from src.cellgen.archit.config import routing_enabled as _routing_enabled
 from src.cellgen.archit.CFET.tech import CFET_Tech
 from src.cellgen.archit.CFET.util import write_cfet_result
 from src.cellgen.postprocess.visualize_CFET_4T import (
@@ -311,6 +312,15 @@ class CFET:
             inject.inject_placement(self, tran_name=t[0], x=int(t[1] / pc_pitch))
         # Fires after the injections so a plugin sees the fully pinned placement.
         plugins.run_stage(self, "post_placement")
+        if not _routing_enabled(self.cell_config):
+            # Placement-only solve (enable_routing=False). Routing is skipped,
+            # but the routing stage also holds rules that make a placement
+            # physically legal (gate sharing per column, gate-cut windows, LISD
+            # sharing); without them the "optimal placement" can be one no
+            # routing can realise. Those are kept.
+            logger.info("\t==\tenable_routing=False: placement-only model (placement-legality rules kept)")
+            self._placement_legality_constraints()
+            return
         plugins.run_stage(self, "pre_routing")
         self._routing_constraints()
         plugins.run_stage(self, "post_routing")
@@ -1547,6 +1557,16 @@ class CFET:
     # ================================================================== #
     # routing constraints (CFET-specific)                               #
     # ================================================================== #
+
+    def _placement_legality_constraints(self):
+        """The routing-stage rules that only constrain placement (placement-only mode)."""
+        self.gate_share_at_col_vars = OrderedDict()
+        self._bind_gate_sharing_to_columns()
+        self.min_gate_cut_len = 1
+        self.gate_cut_window_vars = {}
+        self._gate_cut_window()
+        self.lisd_share_at_col_vars = OrderedDict()
+        self._bind_lisd_sharing_to_columns()
 
     def _routing_constraints(self):
         # ^ prohibit routing to touch left/right cell boundaries

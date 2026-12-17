@@ -30,9 +30,15 @@ VERSION = 1
 
 
 def verify(status: str, layout: dict | None, artifacts: dict | None = None,
-           drc_deck: str = "") -> dict:
+           drc_deck: str = "", unreplaced_rules: list[str] | None = None) -> dict:
     checks: dict[str, dict] = {}
     checks["solver"] = {"pass": status in SOLVED, "status": status}
+    # A layout solved with a design rule switched off proves nothing about the
+    # real rules, unless the rule was replaced by a block proven equivalent.
+    if unreplaced_rules:
+        checks["rules_intact"] = {"pass": False, "relaxed": sorted(unreplaced_rules)}
+    else:
+        checks["rules_intact"] = {"pass": True}
 
     if layout is not None and status in SOLVED:
         checks["structure"] = structure_check(layout)

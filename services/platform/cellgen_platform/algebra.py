@@ -147,6 +147,8 @@ class AlgebraLibrary:
                     "note": f"same constraint as {analysis['duplicate_of']}; mounting that one"}
         path = self.user_dir / f"{spec_id}.json"
         existing = self.get(spec_id)
+        if existing and existing["canonical"] == analysis["canonical"]:
+            return {**analysis, "id": spec_id, "saved": False, "note": "already in the library"}
         if existing and existing["origin"] == "engine":
             raise ActionError(f"{spec_id!r} is an engine spec; choose another id")
         if path.exists() and not overwrite:

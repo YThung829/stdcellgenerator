@@ -267,7 +267,8 @@ class ActionService:
         finally:
             self.progress.pop(episode_id, None)
         layout = outcome.layout
-        verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck)
+        verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck,
+                           unreplaced_rules=self._unreplaced_rules(cfg))
         metrics = {**outcome.metrics, **((layout or {}).get("metrics") or {})}
         metrics.pop("congestion", None)
         # Judge by the score (reference edge costs), not the solver's own
@@ -291,6 +292,19 @@ class ActionService:
                 "walltime": outcome.walltime,
                 "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
                 "error": outcome.error[-1500:] if outcome.error else ""}
+
+    def _unreplaced_rules(self, cfg: ModelConfig) -> list[str]:
+        """Relaxed built-ins not stood in for by a mounted block proven equivalent to them."""
+        if not cfg.disabled_builtins:
+            return []
+        covered = set()
+        algebra = getattr(self.blocks, "algebra", None)
+        if algebra is not None:
+            for b in cfg.blocks:
+                proof = algebra.latest_proof(b.id)
+                if proof and proof["verdict"] == "equivalent":
+                    covered.add(proof["builtin_id"])
+        return [r for r in cfg.disabled_builtins if r not in covered]
 
     def _record_features(self, episode_id: str, event_id: int) -> None:
         st = self.state(episode_id)

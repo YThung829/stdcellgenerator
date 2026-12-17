@@ -320,3 +320,13 @@ def test_test_split_episodes_do_not_teach_the_brain(svc, platform):
     assert platform.knowledge.playbook() == []
     assert platform.db.one("SELECT COUNT(*) AS n FROM cases")["n"] == 0
     assert not platform.knowledge.lint(svc)["flagged"]
+
+
+def test_a_relaxed_rule_is_not_a_verified_result(svc):
+    eid = new(svc)
+    svc.execute(eid, "relax_rule", {"rule_id": "placement.diffusion_alignment"})
+    r = svc.execute(eid, "solve_full", {})["result"]
+    assert r["status"] == "OPTIMAL" and not r["verifier"]["pass"]
+    assert r["verifier"]["checks"]["rules_intact"]["relaxed"] == ["placement.diffusion_alignment"]
+    svc.execute(eid, "restore_rule", {"rule_id": "placement.diffusion_alignment"})
+    assert svc.execute(eid, "solve_full", {})["result"]["verifier"]["pass"]

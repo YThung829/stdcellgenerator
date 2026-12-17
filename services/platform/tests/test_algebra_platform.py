@@ -77,3 +77,13 @@ def test_proof_on_the_real_engine(tmp_path):
     assert row["baseline"]["objective"] == row["candidate"]["objective"], row
     assert out["verdict"] == "equivalent", row
     assert p.algebra.coverage_map([r["id"] for r in p.rules()])["proven"] == 1
+
+
+def test_a_rule_replaced_by_a_proven_block_still_verifies(tmp_path):
+    p = Platform(Settings(data_dir=tmp_path / "data", engine_src=REPO_ROOT / "engine"))
+    svc = p.service
+    eid = svc.create_episode(task="t", config={"cell": "INV_X1"})["id"]
+    svc.execute(eid, "compose_block", {"spec": LEFT, "replaces": BUILTIN})
+    assert not svc.execute(eid, "solve_full", {})["result"]["verifier"]["pass"]  # not proven yet
+    assert p.algebra.prove(p.runner, "prohibit_left_boundary", BUILTIN, "FinFET_4T_SH", ["INV_X1"], 60)["verdict"] == "equivalent"
+    assert svc.execute(eid, "solve_full", {})["result"]["verifier"]["pass"]

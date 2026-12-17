@@ -1,0 +1,14 @@
+{
+  "schema": "smtcell/constraint-algebra@1",
+  "id": "prohibit_left_boundary",
+  "stage": "pre_routing",
+  "tech": ["FinFET", "CFET", "QFET"],
+  "description": "Ban every edge touching the left cell boundary (col 0). Algebra form of routing.prohibit_routing_to_left_cell_boundaries.",
+  "statements": [
+    {
+      "assert": {"count": {"of": {"edges": {"col": 0, "match": "touch"}},
+                           "op": "==", "k": 0}},
+      "note": "match=touch, not along: the built-in bans edges with EITHER endpoint at col 0, so a horizontal edge from col 0 to col 1 is banned too."
+    }
+  ]
+}

@@ -101,7 +101,7 @@ function Playbook() {
                 const total = e.helpful + e.harmful + e.neutral || 1
                 return (
                   <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${sel?.id === e.id ? 'bg-ink-850' : ''}`}>
-                    <td className="px-3 py-1.5 font-mono text-ink-400">{e.id}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ink-400">{e.id}</td>
                     <td className="px-3 text-ink-300">{e.condition_text.join('；')}</td>
                     <td className="max-w-[18rem] truncate px-3 font-mono text-ink-100" title={e.action}>{e.action}</td>
                     <td className="px-3">
@@ -111,7 +111,7 @@ function Playbook() {
                       </div>
                       <span className="text-[10.5px] text-ink-500">{e.helpful} / {e.harmful} / {e.neutral}</span>
                     </td>
-                    <td className={`px-3 ${e.status === 'active' ? 'text-diff' : e.status === 'avoid' ? 'text-poly' : 'text-ink-400'}`}>
+                    <td className={`whitespace-nowrap px-3 ${e.status === 'active' ? 'text-diff' : e.status === 'avoid' ? 'text-poly' : 'text-ink-400'}`}>
                       {STATUS_LABEL[e.status] ?? e.status}{e.lint_note && <span className="ml-1 text-m0" title={e.lint_note}>⚑</span>}
                     </td>
                   </tr>

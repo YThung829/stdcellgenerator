@@ -8,16 +8,22 @@ import { Btn, Empty, ErrorLine, Field, Panel, fmt, inputCls } from './ui'
 export function RoutingSweep({ onOpen }: { onOpen: (id: string) => void }) {
   const [cell, setCell] = useState('AOI21_X1')
   const [preset, setPreset] = useState('FinFET_4T_SH')
-  const [variants, setVariants] = useState(JSON.stringify([
-    { via_cost: 3 }, { via_cost: 6 }, { via_cost: 1 }, { metal_cost: 2 }, { limit_m2_usage: false },
-  ], null, 1))
-  const [jobId, setJobId] = useState<string | null>(null)
+  const [variants, setVariants] = useState(
+    '[\n' + [{ via_cost: 3 }, { via_cost: 6 }, { via_cost: 1 }, { metal_cost: 2 }, { limit_m2_usage: false }]
+      .map((v) => '  ' + JSON.stringify(v)).join(',\n') + '\n]')
+  const [chosenJob, setJobId] = useState<string | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
+  // After a reload, reattach to the most recent sweep still held by the API.
+  const jobs = useQuery({ queryKey: ['jobs'], queryFn: api.jobs, enabled: !chosenJob })
+  const jobId = chosenJob ?? jobs.data?.jobs.find((j) => j.kind === 'sweep')?.id ?? null
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta })
   const cells = useQuery({ queryKey: ['cells', preset, ''], queryFn: () => api.cells(preset) })
   const job = useQuery({ queryKey: ['job', jobId], queryFn: () => api.job(jobId!), enabled: !!jobId,
     refetchInterval: (q) => (q.state.data?.status === 'running' ? 1500 : false) })
-  const layout = useQuery({ queryKey: ['layout', picked], queryFn: () => api.layout(picked!), enabled: !!picked })
+  const summaryRows = (job.data?.summary as { rows?: { event_id: number }[] } | undefined)?.rows
+  // Until a row is clicked, show the first variant's layout.
+  const shown = picked ?? summaryRows?.[0]?.event_id ?? null
+  const layout = useQuery({ queryKey: ['layout', shown], queryFn: () => api.layout(shown!), enabled: !!shown })
   const start = useMutation({
     mutationFn: () => api.sweep({ cell, preset, variants: JSON.parse(variants) }),
     onSuccess: (j) => { setJobId(j.id); setPicked(null) },
@@ -49,7 +55,7 @@ export function RoutingSweep({ onOpen }: { onOpen: (id: string) => void }) {
                   const best = Math.min(...summary.rows!.filter((x) => x.objective != null).map((x) => x.objective))
                   return (
                     <tr key={r.event_id} onClick={() => setPicked(r.event_id)}
-                      className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${picked === r.event_id ? 'bg-ink-850' : ''}`}>
+                      className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${shown === r.event_id ? 'bg-ink-850' : ''}`}>
                       <td className="px-3 py-1.5 font-mono text-ink-200">{JSON.stringify(r.variant)}</td>
                       <td className="px-3 text-ink-300">{r.status}</td>
                       <td className={`px-3 ${r.objective === best ? 'font-semibold text-diff' : 'text-ink-100'}`}>{fmt(r.objective)}</td>

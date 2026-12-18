@@ -252,7 +252,14 @@ class LocalAgent:
                                  if r["expected_rel_delta"] is not None else f"  {r['chain']}: unknown")
         return "\n\n".join(parts)
 
-    def run(self, episode_id: str, task: str, run: AgentRun | None = None, should_stop=lambda: False) -> None:
+    def run(self, episode_id: str, task: str, run: AgentRun | None = None, should_stop=lambda: False,
+            close_on_stop: bool = True) -> None:
+        """Work the episode until finish, the step limit, or a stop request.
+
+        A stop from a background job closes the episode (nobody is there to
+        continue it). A stop from the workbench (close_on_stop=False) leaves it
+        open: the person who pressed stop takes over from the same state.
+        """
         svc = self.service
         msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Task: {task}\n\nCurrent situation:\n{self.brief(episode_id)}"}]
@@ -260,7 +267,8 @@ class LocalAgent:
             svc.record_message(episode_id, m["role"], m["content"], model=self.client.model)
         for step in range(self.max_steps):
             if should_stop():
-                svc.close(episode_id, "abandoned", "stopped by user", "local_model")
+                if close_on_stop:
+                    svc.close(episode_id, "abandoned", "stopped by user", "local_model")
                 return
             reply = self.client.chat(msgs, self.tools)
             usage = getattr(self.client, "last_usage", None) or {}

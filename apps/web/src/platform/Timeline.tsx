@@ -54,10 +54,12 @@ export function Timeline({ events, selected, onSelect, onOverride }: {
                 {typeof r!.metrics?.via_count === 'number' && <span>via {r!.metrics.via_count as number}</span>}
                 {typeof r!.walltime === 'number' && <span>{fmt(r!.walltime, 1)} s</span>}
                 {r!.delta?.feasibility_lost && <span className="text-poly">失去可行性</span>}
-                {onOverride && e.operator === 'local_model' && e.kind === 'action' && (
-                  <button className="ml-auto hidden text-m0 hover:underline group-hover:inline"
-                    onClick={(ev) => { ev.stopPropagation(); onOverride(e) }}>推翻這步</button>
-                )}
+              </div>
+            )}
+            {onOverride && e.operator === 'local_model' && e.kind === 'action' && e.action !== 'finish' && (
+              <div className="mt-1 pl-7">
+                <button className="rounded-md px-1.5 py-0.5 text-xs text-accent ring-1 ring-accent/30 hover:bg-accent/10"
+                  onClick={(ev) => { ev.stopPropagation(); onOverride(e) }}>推翻這步</button>
               </div>
             )}
           </li>

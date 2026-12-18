@@ -380,3 +380,46 @@ def test_placement_only_is_not_a_model_gap(platform):
     assert again["verifier"]["checks"]["routed"]["pass"] is False and again["verifier"]["model_gaps"] == []
     routed = svc.execute(eid, "route_with_placement", {})["result"]["verifier"]
     assert routed["pass"] and "routed" not in routed["checks"]
+
+
+def test_stopping_from_the_workbench_hands_the_episode_over(platform):
+    """A stop from the workbench is not an abandonment: the episode stays open
+    for the person who pressed it, and finishing it records 人接手."""
+    from cellgen_platform.agent import LocalAgent
+
+    svc = platform.service
+    eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+    calls = iter([False, True])
+    LocalAgent(svc, platform.knowledge, platform.predictor, FakeLLM([("solve_full", {})]),
+               max_steps=5).run(eid, "t", should_stop=lambda: next(calls, True), close_on_stop=False)
+    assert svc.episode(eid)["status"] == "open"
+    svc.take_over(eid)
+    svc.take_over(eid)  # idempotent
+    assert svc.episode(eid)["tags"].count("taken_over") == 1
+    svc.execute(eid, "finish", {"outcome": "success", "summary": "human finished"})
+    assert svc.episode(eid)["status"] == "taken_over"
+    with pytest.raises(ServiceError):
+        svc.take_over(eid)
+
+
+def test_a_job_stop_still_closes_the_episode(platform):
+    from cellgen_platform.agent import LocalAgent
+
+    svc = platform.service
+    eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+    LocalAgent(svc, platform.knowledge, platform.predictor, FakeLLM([]), max_steps=3).run(
+        eid, "t", should_stop=lambda: True)
+    assert svc.episode(eid)["status"] == "abandoned"
+
+
+def test_override_on_a_closed_episode_is_recorded_not_executed(platform):
+    svc = platform.service
+    eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+    svc.execute(eid, "solve_full", {}, "local_model")
+    svc.execute(eid, "finish", {"outcome": "success"}, "local_model")
+    n = len(svc.events(eid))
+    out = svc.override(eid, {"action": "solve_full", "seq": 1}, {"action": "route_with_placement", "params": {}},
+                       note="should have routed the fixed placement")
+    assert out == {"overridden": True, "executed": False}
+    evs = svc.events(eid)
+    assert len(evs) == n + 1 and evs[-1]["kind"] == "override"

@@ -375,13 +375,16 @@ class ActionService:
         pair from an expert, which becomes a DPO preference pair.
         """
         self._check_operator(operator)
-        self.episode(episode_id)
+        ep = self.episode(episode_id)
         self._append_event(episode_id, operator, "override", None,
                            {"rejected": rejected, "chosen": chosen}, None, note)
-        if chosen:
+        # On a closed episode (the agent already finished) the judgement is
+        # still worth keeping as a preference pair; there is just nothing left
+        # to execute the alternative on.
+        if chosen and ep["status"] == "open":
             return self.execute(episode_id, chosen["action"], chosen.get("params") or {}, operator,
                                 note=f"override: {note}")
-        return {"overridden": True}
+        return {"overridden": True, "executed": False}
 
     def note(self, episode_id: str, text: str, operator: str = "human") -> dict:
         self.episode(episode_id)
@@ -389,8 +392,12 @@ class ActionService:
         return {"event_id": eid, "seq": seq}
 
     def take_over(self, episode_id: str, operator: str = "human") -> dict:
-        self.db.execute("UPDATE episodes SET tags=json_insert(tags, '$[#]', 'taken_over') WHERE id=?",
-                        (episode_id,))
+        ep = self.episode(episode_id)
+        if ep["status"] != "open":
+            raise ServiceError("episode is closed")
+        if "taken_over" not in (ep.get("tags") or []):
+            self.db.execute("UPDATE episodes SET tags=json_insert(tags, '$[#]', 'taken_over') WHERE id=?",
+                            (episode_id,))
         return self.note(episode_id, "human took over from the agent", operator)
 
     def record_message(self, episode_id: str, role: str, content: str = "", *,
@@ -431,6 +438,9 @@ class ActionService:
         if outcome == "success" and not verified:
             # The verifier, not the operator, decides success.
             status = "unverified"
+        elif outcome == "success" and "taken_over" in (self.episode(episode_id).get("tags") or []):
+            # A human finished what the agent started: success, but not the agent's.
+            status = "taken_over"
         self.db.execute("UPDATE episodes SET status=?, closed_at=?, outcome_note=?,"
                         " hindsight_goal=CASE WHEN hindsight_goal='' THEN ? ELSE hindsight_goal END WHERE id=?",
                         (status, now(), summary, summary, episode_id))

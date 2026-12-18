@@ -10,7 +10,7 @@ import {
 
 export function Workbench({ episodeId, onOpen }: { episodeId: string | null; onOpen: (id: string | null) => void }) {
   return (
-    <div className="grid h-full min-h-0 auto-rows-[40rem] gap-3 overflow-auto p-3 scroll-thin xl:auto-rows-auto xl:grid-cols-[17rem_minmax(0,1fr)_21rem] xl:overflow-hidden">
+    <div className="grid h-full min-h-0 content-start gap-3 overflow-auto p-3 scroll-thin xl:content-stretch xl:grid-cols-[17rem_minmax(0,1fr)_21rem] xl:overflow-hidden">
       <NewEpisode onOpen={onOpen} current={episodeId} />
       {episodeId ? <EpisodeView id={episodeId} /> : (
         <Panel className="xl:col-span-2">
@@ -56,7 +56,7 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
   })
 
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
       <Panel title="新的 episode" bodyClass="space-y-2.5 p-3">
         <Field label="製程 preset">
           <select className={inputCls} value={preset} onChange={(e) => setPreset(e.target.value)}>
@@ -150,12 +150,18 @@ function EpisodeView({ id }: { id: string }) {
     mutationFn: () => api.act(id, 'finish', { outcome: 'success', summary: '人工確認完成' }),
     onSettled: () => { qc.invalidateQueries({ queryKey: ['episode', id] }); qc.invalidateQueries({ queryKey: ['episodes'] }) },
   })
+  const [overriding, setOverriding] = useState<EventRow | null>(null)
   const override = useMutation({
-    mutationFn: (e: EventRow) => api.override(id, { action: e.action, params: e.params, seq: e.seq }, null,
-      window.prompt('為什麼推翻這一步？（這段話會成為偏好資料的說明）') ?? ''),
+    mutationFn: ({ e, chosen, note }: { e: EventRow; chosen: { action: string; params: Record<string, unknown> } | null; note: string }) =>
+      api.override(id, { action: e.action, params: e.params, seq: e.seq }, chosen, note),
+    onSuccess: () => setOverriding(null),
     onSettled: () => qc.invalidateQueries({ queryKey: ['episode', id] }),
   })
-  const stop = useMutation({ mutationFn: () => api.stopAgent(run!.id) })
+  // Stopping from here hands the episode to you: it stays open and is marked 人接手.
+  const stop = useMutation({
+    mutationFn: () => api.stopAgent(run!.id),
+    onSettled: () => { qc.invalidateQueries({ queryKey: ['agent-runs'] }); qc.invalidateQueries({ queryKey: ['episode', id] }) },
+  })
 
   const data = ep.data
   const st = data?.state
@@ -168,7 +174,7 @@ function EpisodeView({ id }: { id: string }) {
 
   return (
     <>
-      <div className="flex min-h-0 flex-col gap-3">
+      <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
         <Panel bodyClass="p-3 space-y-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="font-serif text-2xl font-medium text-ink-100">{data?.initial_config.cell ?? '…'}</h1>
@@ -199,7 +205,7 @@ function EpisodeView({ id }: { id: string }) {
           bodyClass="p-3">
           <LayoutView layout={layout} />
         </Panel>
-        <Panel className="flex-1" bodyClass="flex min-h-0 flex-col">
+        <Panel className="h-[26rem] shrink-0 xl:h-auto xl:min-h-0 xl:flex-1 xl:shrink" bodyClass="flex min-h-0 flex-col">
           <div className="px-3 pt-1">
             <SubTabs value={tab} onChange={setTab} items={[
               ['brain', '大腦建議'], ['chat', `Agent 對話（${data?.messages?.length ?? 0}）`], ['model', '目前模型'], ['image', '引擎出圖'],
@@ -223,11 +229,12 @@ function EpisodeView({ id }: { id: string }) {
         </Panel>
       </div>
 
-      <div className="flex min-h-0 flex-col gap-3">
+      <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
         <Panel title="操作（與 agent 用同一組 action）"
           actions={isOpen && (
             <>
-              {run && <Btn tone="danger" small onClick={() => stop.mutate()}>停止 agent</Btn>}
+              {run && <Btn tone="danger" small onClick={() => stop.mutate()} disabled={stop.isPending}
+                title="agent 停下後 episode 不會結束，由你從同一個狀態接手">停止 agent，由我接手</Btn>}
               <Btn small onClick={() => finish.mutate()} disabled={!best}>完成</Btn>
               <Btn tone="quiet" small onClick={() => close.mutate('abandoned')}>放棄</Btn>
             </>
@@ -237,17 +244,74 @@ function EpisodeView({ id }: { id: string }) {
             <>
               <ActionForm actions={meta.data.actions} busy={act.isPending} disabled={!!run}
                 onRun={(name, params) => act.mutate({ name, params })} />
-              {run && <p className="mt-2 text-xs text-ink-500">agent 執行中時暫停手動操作；要接手請先停止 agent。</p>}
+              {run && <p className="mt-2 text-xs text-ink-500">agent 執行中時暫停手動操作；要接手請按「停止 agent，由我接手」。</p>}
+              {!run && data?.tags?.includes('taken_over') && (
+                <p className="mt-2 text-xs text-ink-400">你已接手這個 episode。完成時結局會記為「人接手」。</p>)}
               <ErrorLine error={act.error} />
             </>
           ) : <p className="text-[13px] text-ink-400">這個 episode 已結束（{data?.status}）。{data?.hindsight_goal && <>結果：{data.hindsight_goal}</>}</p>}
         </Panel>
-        <Panel title={`步驟（${events.length}）`} className="flex-1" bodyClass="overflow-auto scroll-thin">
+        <Panel title={`步驟（${events.length}）`} className="h-[28rem] shrink-0 xl:h-auto xl:min-h-0 xl:flex-1 xl:shrink"
+          bodyClass="overflow-auto scroll-thin">
+          {run && <p className="px-3 pt-2 text-xs text-ink-500">要推翻 agent 的某一步，先停止 agent。</p>}
           <Timeline events={events} selected={selected?.id} onSelect={setSelected}
-            onOverride={isOpen ? (e) => override.mutate(e) : undefined} />
+            onOverride={run ? undefined : setOverriding} />
         </Panel>
       </div>
+      {overriding && meta.data && (
+        <OverrideDialog step={overriding} open={isOpen} actions={meta.data.actions.map((a) => a.name)}
+          busy={override.isPending} error={override.error}
+          onCancel={() => setOverriding(null)}
+          onSubmit={(chosen, note) => override.mutate({ e: overriding, chosen, note })} />
+      )}
     </>
+  )
+}
+
+/** Reject one of the agent's steps: why, and what should have been done instead. */
+function OverrideDialog({ step, open, actions, busy, error, onCancel, onSubmit }: {
+  step: EventRow; open: boolean; actions: string[]; busy: boolean; error: unknown
+  onCancel: () => void
+  onSubmit: (chosen: { action: string; params: Record<string, unknown> } | null, note: string) => void
+}) {
+  const [note, setNote] = useState('')
+  const [action, setAction] = useState('')
+  const [params, setParams] = useState('{}')
+  let parsed: Record<string, unknown> | null = null
+  let paramsError = ''
+  try { parsed = JSON.parse(params || '{}') } catch { paramsError = '參數不是合法的 JSON' }
+  const choices = actions.filter((a) => !['query_state', 'query_knowledge', 'run_verifier', 'predict_effects'].includes(a))
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-100/20 p-4" onClick={onCancel}>
+      <div role="dialog" aria-label="推翻這一步"
+        className="w-full max-w-lg space-y-3 rounded-[var(--radius-panel)] border border-ink-800 bg-ink-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}>
+        <h2 className="font-serif text-xl font-medium text-ink-100">推翻第 {step.seq} 步</h2>
+        <p className="font-mono text-[13px] text-ink-300">{step.action} {JSON.stringify(step.params)}</p>
+        <Field label="為什麼不對？（會成為偏好資料的說明）">
+          <textarea className={`${inputCls} h-20`} value={note} onChange={(e) => setNote(e.target.value)} autoFocus />
+        </Field>
+        <Field label="應該做什麼？（選填）"
+          hint={open ? '選了就會立刻執行，結果記在這個 episode。' : '這個 episode 已結束：只記成偏好資料，不會執行。'}>
+          <select className={inputCls} value={action} onChange={(e) => setAction(e.target.value)}>
+            <option value="">只記錄，不給替代動作</option>
+            {choices.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </Field>
+        {action && (
+          <Field label="參數（JSON）" hint={paramsError || undefined}>
+            <input className={`${inputCls} font-mono`} value={params} onChange={(e) => setParams(e.target.value)} />
+          </Field>
+        )}
+        <ErrorLine error={error} />
+        <div className="flex justify-end gap-2 pt-1">
+          <Btn tone="quiet" onClick={onCancel}>取消</Btn>
+          <Btn tone="primary" disabled={busy || !note.trim() || (!!action && !parsed)}
+            onClick={() => onSubmit(action ? { action, params: parsed ?? {} } : null, note.trim())}>
+            {busy ? '送出中…' : '記錄推翻'}</Btn>
+        </div>
+      </div>
+    </div>
   )
 }
 

@@ -231,6 +231,8 @@ def start_agent(body: AgentIn, request: Request):
         def target(run, should_stop):
             ScriptedPolicy(epsilon=p.settings.explore_epsilon).run(
                 p.service, eid, p.predictor, on_step=run.log.append, should_stop=should_stop)
+            if should_stop():
+                p.service.take_over(eid)
         model = "scripted"
     else:
         agent = LocalAgent(p.service, p.knowledge, p.predictor, p.chat_client(model), max_steps=body.max_steps,
@@ -238,7 +240,11 @@ def start_agent(body: AgentIn, request: Request):
                            use_implicit=body.use_implicit)
 
         def target(run, should_stop):
-            agent.run(eid, task, run, should_stop)
+            # Stopping from the workbench hands the open episode to the person
+            # who pressed stop; it is not an abandonment.
+            agent.run(eid, task, run, should_stop, close_on_stop=False)
+            if should_stop():
+                p.service.take_over(eid)
     run = p.agents.start(eid, model, target)
     return run.view()
 

@@ -10,10 +10,10 @@ import {
 
 export function Workbench({ episodeId, onOpen }: { episodeId: string | null; onOpen: (id: string | null) => void }) {
   return (
-    <div className="grid h-full min-h-0 grid-cols-[17rem_minmax(0,1fr)_21rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 auto-rows-[40rem] gap-3 overflow-auto p-3 scroll-thin xl:auto-rows-auto xl:grid-cols-[17rem_minmax(0,1fr)_21rem] xl:overflow-hidden">
       <NewEpisode onOpen={onOpen} current={episodeId} />
       {episodeId ? <EpisodeView id={episodeId} /> : (
-        <Panel className="col-span-2">
+        <Panel className="xl:col-span-2">
           <Empty>
             <div className="max-w-md space-y-2">
               <p className="text-sm text-ink-200">選一顆 cell，開一個 episode。</p>
@@ -182,7 +182,7 @@ function EpisodeView({ id }: { id: string }) {
             </span>
           </div>
           {data?.task && <p className="text-[13px] text-ink-300">{data.task}</p>}
-          <div className="grid grid-cols-5 gap-4 border-t border-ink-800 pt-3">
+          <div className="grid grid-cols-3 gap-4 border-t sm:grid-cols-5 border-ink-800 pt-3">
             <Stat label="最佳 objective" value={fmt(best?.objective)} sub={best ? `第 ${best.seq} 步` : '尚未求解'} />
             <Stat label={selected ? `第 ${selected.seq} 步 objective` : '最新 objective'}
               value={fmt(selected?.result?.objective ?? last?.objective)} sub={selected?.result?.status ?? last?.status} />

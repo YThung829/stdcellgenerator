@@ -13,21 +13,21 @@ const PHASE_LABEL: Record<Phase, string> = {
 }
 
 const PHASE_STYLE: Record<Phase, string> = {
-  connecting: 'bg-amber-400/15 text-amber-300 ring-amber-400/30',
-  restoring: 'bg-amber-400/15 text-amber-300 ring-amber-400/30',
-  ready: 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/30',
-  paused: 'bg-slate-400/15 text-slate-300 ring-slate-400/30',
-  failed: 'bg-rose-400/15 text-rose-300 ring-rose-400/30',
-  offline: 'bg-rose-400/15 text-rose-300 ring-rose-400/30',
+  connecting: 'text-m0',
+  restoring: 'text-m0',
+  ready: 'text-diff',
+  paused: 'text-ink-300',
+  failed: 'text-poly',
+  offline: 'text-poly',
 }
 
 function Button({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       {...props}
-      className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-300
-                 ring-1 ring-slate-700 transition hover:bg-slate-800
-                 hover:text-slate-100 disabled:cursor-not-allowed
+      className="rounded px-2.5 py-1 text-xs font-medium text-ink-200
+                 ring-1 ring-white/10 transition hover:bg-white/[0.06]
+                 hover:text-ink-100 disabled:cursor-not-allowed
                  disabled:opacity-35 disabled:hover:bg-transparent"
     >
       {children}
@@ -52,16 +52,13 @@ export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
                              onRebuild, tabs, showSandboxControls = true }: Props) {
   const live = phase === 'ready'
   return (
-    <header className="flex items-center gap-3 border-b border-slate-800
-                       bg-slate-900 px-4 py-2.5">
-      <span className="text-sm font-semibold text-slate-100">CellGenerator Studio</span>
-      {tabs}
+    <header className="flex items-center gap-3 whitespace-nowrap border-b border-white/[0.06]
+                       bg-ink-900 px-4 py-2">
+      <span className="shrink-0 text-sm font-semibold text-ink-100">CellGenerator Studio</span>
+      <div className="min-w-0 overflow-x-auto scroll-thin">{tabs}</div>
 
       {showSandboxControls && (
-      <span
-        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5
-                    text-xs font-medium ring-1 ring-inset ${PHASE_STYLE[phase]}`}
-      >
+      <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${PHASE_STYLE[phase]}`}>
         <span
           className={`h-1.5 w-1.5 rounded-full bg-current
                       ${phase === 'restoring' || phase === 'connecting' ? 'animate-pulse' : ''}`}
@@ -71,10 +68,10 @@ export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
       )}
 
       {showSandboxControls &&
-        <code className="text-xs text-slate-500">{SANDBOX_ID}</code>}
+        <code className="hidden text-xs text-ink-500 xl:inline">{SANDBOX_ID}</code>}
       {backend && (
-        <span className="text-xs text-slate-600">
-          backend: <span className="text-slate-500">{backend}</span>
+        <span className="hidden text-xs text-ink-500 lg:inline">
+          backend <span className="text-ink-400">{backend}</span>
         </span>
       )}
       {showSandboxControls && sandbox?.restored_sessions ? (
@@ -84,7 +81,7 @@ export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
       ) : null}
 
       {showSandboxControls && (
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {/* Pausing snapshots first, so it is safe to leave; resume re-derives
               the sandbox address, which changes across the cycle. */}
           <Button onClick={onPause} disabled={!live || busy}>暫停</Button>

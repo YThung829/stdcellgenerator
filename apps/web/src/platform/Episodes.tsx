@@ -4,6 +4,13 @@ import { api } from './api'
 import { Timeline } from './Timeline'
 import { Btn, Empty, EpisodeStatus, ErrorLine, OperatorBadge, Panel, ago, fmt, inputCls } from './ui'
 
+// The task text and split are the first to go on a narrow screen; the cell,
+// who ran it, the outcome and the score are what a row is read for.
+const COLS: [string, string][] = [
+  ['Cell', ''], ['任務', 'hidden 2xl:table-cell'], ['操作者', ''], ['狀態', ''], ['步數', 'text-right'],
+  ['最佳分數', 'text-right'], ['資料集', 'hidden xl:table-cell'], ['時間', ''],
+]
+
 /** The episode database: every trajectory, its replay, and its labels. */
 export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
   const [operator, setOperator] = useState('')
@@ -15,7 +22,7 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
   const list = useQuery({ queryKey: ['episodes', operator, status], queryFn: () => api.episodes(`?${q}`), refetchInterval: 5000 })
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_26rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-rows-2 gap-3 p-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_26rem]">
       <Panel title="Episode 資料庫" bodyClass="flex min-h-0 flex-col"
         actions={
           <>
@@ -32,19 +39,19 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
         <div className="min-h-0 flex-1 overflow-auto scroll-thin">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-ink-900 text-left text-[11px] text-ink-500">
-              <tr>{['Cell', '任務', '操作者', '狀態', '步數', '最佳 obj', '資料集', '時間'].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
+              <tr>{COLS.map(([h, cls]) => <th key={h} className={`whitespace-nowrap px-3 py-2 font-normal ${cls}`}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {list.data?.episodes.map((e) => (
                 <tr key={e.id} onClick={() => setSel(e.id)}
-                  className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${sel === e.id ? 'bg-ink-850' : ''}`}>
-                  <td className="px-3 py-1.5 font-medium text-ink-100">{e.initial_config.cell}</td>
-                  <td className="max-w-[22rem] truncate px-3 text-ink-400" title={e.task}>{e.task}</td>
+                  className={`h-9 cursor-pointer whitespace-nowrap border-t border-white/[0.05] hover:bg-white/[0.03] ${sel === e.id ? 'bg-m1/[0.07] shadow-[inset_2px_0_0_var(--color-m1)]' : ''}`}>
+                  <td className="px-3 font-medium text-ink-100">{e.initial_config.cell}</td>
+                  <td className="hidden max-w-[22rem] truncate px-3 text-ink-400 2xl:table-cell" title={e.task}>{e.task}</td>
                   <td className="px-3"><OperatorBadge op={e.operator} /></td>
                   <td className="px-3"><EpisodeStatus status={e.status} /></td>
-                  <td className="px-3 text-ink-300">{e.steps}</td>
-                  <td className="px-3 text-ink-200">{fmt(e.best_objective)}</td>
-                  <td className="px-3 text-ink-400">{e.split === 'test' ? '測試集' : '訓練'}{e.confidential ? ' · 機密' : ''}</td>
+                  <td className="px-3 text-right text-ink-300">{e.steps}</td>
+                  <td className="px-3 text-right text-ink-100">{fmt(e.best_objective)}</td>
+                  <td className="hidden px-3 text-ink-400 xl:table-cell">{e.split === 'test' ? '測試集' : '訓練'}{e.confidential ? ' · 機密' : ''}</td>
                   <td className="px-3 text-ink-500">{ago(e.created_at)}</td>
                 </tr>
               ))}

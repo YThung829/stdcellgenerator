@@ -30,7 +30,7 @@ export function RoutingSweep({ onOpen }: { onOpen: (id: string) => void }) {
   })
   const summary = job.data?.summary as { episode?: string; anchor_objective?: number; rows?: any[] } | undefined
   return (
-    <div className="grid h-full min-h-0 grid-cols-[19rem_minmax(0,1fr)] gap-3 p-3">
+    <div className="grid h-full min-h-0 auto-rows-[minmax(34rem,auto)] gap-3 overflow-auto p-3 scroll-thin lg:auto-rows-auto lg:grid-cols-[19rem_minmax(0,1fr)] lg:overflow-hidden">
       <Panel title="繞線參數掃描" bodyClass="p-3 space-y-2.5">
         <p className="text-xs text-ink-400">先解一次 placement 當基準，把它固定住，再用每組參數只重新繞線。每次都是一個 action，會進資料庫，成為預測器的樣本。</p>
         <Field label="preset"><select className={inputCls} value={preset} onChange={(e) => setPreset(e.target.value)}>
@@ -112,7 +112,7 @@ export function NetlistToLayout({ onOpen }: { onOpen: (id: string) => void }) {
     },
   })
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_24rem] gap-3 p-3">
+    <div className="grid h-full min-h-0 grid-rows-2 gap-3 p-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <Panel title="Netlist → Layout" bodyClass="flex min-h-0 flex-col gap-2.5 p-3">
         <p className="text-xs text-ink-400">貼上 SPICE／CDL 的 .SUBCKT（電晶體層級）。存檔後用選定 preset 的製程與格子生成版面。標為機密的 netlist 不會給雲端模型、不會進匯出資料集。</p>
         <textarea className={`${inputCls} min-h-0 flex-1 font-mono text-[12px]`} value={text} onChange={(e) => setText(e.target.value)} />

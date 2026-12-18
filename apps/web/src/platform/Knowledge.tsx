@@ -88,23 +88,26 @@ function Playbook() {
   })
   const entries = pb.data?.entries ?? []
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_24rem] gap-3">
+    <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <Panel title={`策略條目（${entries.length}）`} actions={<span className="text-[11px] text-ink-500">有效 ≥ {pb.data?.threshold} 次且多於有害才升為「已驗證」</span>}
         bodyClass="overflow-auto scroll-thin">
         {entries.length ? (
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-ink-900 text-left text-[11px] text-ink-500">
-              <tr>{['ID', '條件', '動作', '有效 / 有害 / 無效', '狀態'].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
+              <tr>{['動作與條件', '有效 / 有害 / 無效', '狀態'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-normal">{h}</th>)}</tr>
             </thead>
             <tbody>
               {entries.map((e) => {
                 const total = e.helpful + e.harmful + e.neutral || 1
                 return (
-                  <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${sel?.id === e.id ? 'bg-ink-850' : ''}`}>
-                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ink-400">{e.id}</td>
-                    <td className="px-3 text-ink-300">{e.condition_text.join('；')}</td>
-                    <td className="max-w-[18rem] truncate px-3 font-mono text-ink-100" title={e.action}>{e.action}</td>
-                    <td className="px-3">
+                  <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-white/[0.05] hover:bg-white/[0.03] ${sel?.id === e.id ? 'bg-m1/[0.07] shadow-[inset_2px_0_0_var(--color-m1)]' : ''}`}>
+                    <td className="max-w-0 px-3 py-2">
+                      <div className="truncate font-mono text-ink-100" title={e.action}>{e.action}</div>
+                      <div className="truncate text-[11px] text-ink-500" title={e.condition_text.join('；')}>
+                        <span className="font-mono text-ink-600">{e.id}</span> · {e.condition_text.join('；')}
+                      </div>
+                    </td>
+                    <td className="w-36 whitespace-nowrap px-3">
                       <div className="flex h-1.5 w-28 overflow-hidden rounded bg-ink-800">
                         <span className="bg-diff" style={{ width: `${(e.helpful / total) * 100}%` }} />
                         <span className="bg-poly" style={{ width: `${(e.harmful / total) * 100}%` }} />
@@ -161,7 +164,7 @@ function Rules() {
   const [filter, setFilter] = useState('')
   const list = (rules.data?.rules ?? []).filter((r) => !filter || r.id.includes(filter) || r.description.toLowerCase().includes(filter.toLowerCase()))
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_22rem] gap-3">
+    <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <Panel title={`引擎內建規則（${rules.data?.rules.length ?? 0}）`} actions={<input className={`${inputCls} w-48`} placeholder="篩選" value={filter} onChange={(e) => setFilter(e.target.value)} />}
         bodyClass="overflow-auto scroll-thin">
         <ul className="divide-y divide-ink-800">
@@ -204,7 +207,7 @@ function Wiki() {
     ;(groups[g] ??= []).push(p.path)
   }
   return (
-    <div className="grid h-full min-h-0 grid-cols-[16rem_minmax(0,1fr)] gap-3">
+    <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <Panel title="頁面" bodyClass="overflow-auto scroll-thin p-2 text-xs">
         {Object.entries(groups).map(([g, pages]) => (
           <details key={g} open={g === '·' || g === 'actions' || g === 'patterns'} className="mb-1">

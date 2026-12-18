@@ -42,11 +42,11 @@ function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
       {TABS.map(([key, label], i) => (
         <span key={key} className="flex items-center">
           {/* The first two are the studio; the rest are the platform's. */}
-          {i === 2 && <span className="mx-2 h-4 w-px bg-slate-700" />}
+          {i === 2 && <span className="mx-2 h-4 w-px bg-white/10" />}
           <button
             onClick={() => onChange(key)}
-            className={`rounded px-2.5 py-1 text-xs font-medium transition ${
-              tab === key ? 'bg-slate-800 text-slate-100' : 'text-slate-500 hover:text-slate-300'
+            className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition ${
+              tab === key ? 'bg-white/[0.08] text-ink-100' : 'text-ink-400 hover:text-ink-200'
             }`}
           >
             {label}
@@ -111,6 +111,15 @@ function ExperimentZone({ openEpisode }: { openEpisode: (id: string) => void }) 
   )
 }
 
+/** The API answers `{"detail": "..."}`; show the sentence, not the JSON. */
+function readableError(message: string): string {
+  try {
+    const detail = JSON.parse(message)?.detail
+    if (typeof detail === 'string') return detail
+  } catch { /* not JSON */ }
+  return message
+}
+
 function Studio() {
   const [tab, episodeId, go] = useHashRoute()
   const { sandbox, phase, backend, error, actions } = useSandbox()
@@ -119,7 +128,7 @@ function Studio() {
   const openEpisode = (id: string | null) => go('workbench', id)
 
   return (
-    <div className="flex h-full flex-col bg-slate-950 text-slate-200">
+    <div className="flex h-full flex-col bg-ink-950 text-ink-200">
       <SandboxBar
         sandbox={sandbox}
         phase={phase}
@@ -136,8 +145,8 @@ function Studio() {
 
       {error && phase !== 'offline' && tab === 'develop' && (
         <p className="border-b border-rose-900/60 bg-rose-950/40 px-4 py-1.5
-                      font-mono text-xs text-rose-300">
-          {error.message}
+                      text-xs text-rose-200">
+          {readableError(error.message)}
         </p>
       )}
 

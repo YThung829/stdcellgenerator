@@ -111,7 +111,7 @@ export function AlgebraLab() {
   const shownProof = proofRows?.cells ? proofRows : inLibrary?.proof ?? null
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(320px,1fr)_minmax(420px,1.4fr)_minmax(300px,0.9fr)] gap-3 p-3">
+    <div className="grid h-full min-h-0 auto-rows-[40rem] gap-3 overflow-auto p-3 scroll-thin xl:auto-rows-auto xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)] xl:overflow-hidden">
       {/* ------------------------------------------------ coverage map */}
       <Panel title="覆蓋率地圖" bodyClass="overflow-auto scroll-thin"
         actions={coverage.data && <span className="text-[11px] text-ink-400">

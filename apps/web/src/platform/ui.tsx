@@ -5,11 +5,11 @@ export function Panel({ title, actions, children, className = '', bodyClass = ''
   title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string
 }) {
   return (
-    <section className={`flex min-h-0 flex-col rounded-md border border-ink-700 bg-ink-900 ${className}`}>
+    <section className={`flex min-h-0 flex-col rounded-lg border border-white/[0.07] bg-ink-900 ${className}`}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-2 border-b border-ink-800 px-3 py-2">
-          <h2 className="text-[13px] font-semibold text-ink-200">{title}</h2>
-          <div className="flex items-center gap-1.5">{actions}</div>
+        <header className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2">
+          <h2 className="truncate text-[13px] font-semibold text-ink-100">{title}</h2>
+          <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
         </header>
       )}
       <div className={`min-h-0 flex-1 ${bodyClass}`}>{children}</div>
@@ -30,7 +30,7 @@ export function Btn({ children, onClick, disabled, tone = 'plain', title, type =
   }
   return (
     <button type={type} title={title} onClick={onClick} disabled={disabled}
-      className={`rounded border ${small ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'} font-medium
+      className={`whitespace-nowrap rounded border ${small ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'} font-medium
         transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${tones[tone]}`}>
       {children}
     </button>
@@ -134,7 +134,7 @@ export function SubTabs<T extends string>({ value, onChange, items }: {
   value: T; onChange: (v: T) => void; items: [T, string][]
 }) {
   return (
-    <div className="flex gap-4 border-b border-ink-800 px-1">
+    <div className="flex gap-4 whitespace-nowrap border-b border-white/[0.06] px-1">
       {items.map(([k, label]) => (
         <button key={k} onClick={() => onChange(k)}
           className={`-mb-px border-b-2 px-1 pb-2 pt-1 text-[13px] transition-colors ${value === k

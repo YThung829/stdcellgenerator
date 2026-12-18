@@ -15,9 +15,9 @@ import { RunLog } from './RunLog'
 
 const STATUS_STYLE: Record<RunStatus, string> = {
   pending: 'text-slate-400',
-  running: 'text-amber-300',
-  done: 'text-emerald-300',
-  failed: 'text-rose-300',
+  running: 'text-m0',
+  done: 'text-diff',
+  failed: 'text-poly',
   cancelled: 'text-slate-500',
 }
 
@@ -62,18 +62,18 @@ function RunDetail({ run }: { run: Run }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-slate-800">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <span className="font-mono text-xs text-slate-200">{run.cell}</span>
-        <span className={`text-[11px] ${STATUS_STYLE[run.status]}`}>
+        <span className="font-mono text-[13px] text-slate-200">{run.cell}</span>
+        <span className={`text-xs ${STATUS_STYLE[run.status]}`}>
           {run.status}
           {run.solver_status && run.solver_status !== 'ok' && ` · ${run.solver_status}`}
         </span>
         {run.objective != null && (
-          <span className="font-mono text-[11px] text-slate-400">
+          <span className="font-mono text-xs text-slate-400">
             objective <span className="text-slate-200">{run.objective}</span>
           </span>
         )}
         {run.walltime != null && (
-          <span className="font-mono text-[11px] text-slate-500">
+          <span className="font-mono text-xs text-slate-500">
             {run.walltime.toFixed(1)}s
           </span>
         )}
@@ -81,7 +81,7 @@ function RunDetail({ run }: { run: Run }) {
           <button
             onClick={() => cancel.mutate()}
             disabled={cancel.isPending}
-            className="ml-auto rounded px-2 py-0.5 text-[11px] text-slate-300
+            className="ml-auto rounded px-2 py-0.5 text-xs text-slate-300
                        ring-1 ring-slate-700 hover:bg-slate-800 disabled:opacity-40"
           >
             取消
@@ -90,16 +90,16 @@ function RunDetail({ run }: { run: Run }) {
       </div>
 
       {run.dispatch_error && (
-        <p className="px-3 pb-2 text-[11px] text-amber-400">
+        <p className="px-3 pb-2 text-xs text-m0">
           尚未排入佇列：{run.dispatch_error}
         </p>
       )}
 
       {(run.plugin_deltas?.length ?? 0) > 0 && (
         <div className="px-3 pb-2">
-          <p className="text-[10px] text-slate-500">這次 run 的 plugin 實際加了：</p>
+          <p className="text-[11px] text-slate-500">這次 run 的 plugin 實際加了：</p>
           {run.plugin_deltas!.map((d) => (
-            <p key={d.id} className="font-mono text-[10px] text-slate-400">
+            <p key={d.id} className="font-mono text-[11px] text-slate-400">
               {d.id} · +{d.constraints_added} constraint
               {d.variables_added > 0 && ` · +${d.variables_added} var`}
             </p>
@@ -145,8 +145,8 @@ export function RunTable({ experiment }: { experiment: Experiment }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="max-h-64 overflow-auto">
-        <table className="w-full border-collapse text-xs">
-          <thead className="sticky top-0 bg-slate-900 text-[10px] text-slate-500 uppercase">
+        <table className="w-full border-collapse text-[13px]">
+          <thead className="sticky top-0 bg-slate-900 text-xs text-slate-500">
             <tr>
               <Header label="Cell" sortKey="cell" sort={sort} onSort={onSort} />
               <Header label="Status" sortKey="status" sort={sort} onSort={onSort} />

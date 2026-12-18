@@ -37,14 +37,14 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
           </>
         }>
         <div className="min-h-0 flex-1 overflow-auto scroll-thin">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-ink-900 text-left text-[11px] text-ink-500">
+          <table className="w-full text-[13px]">
+            <thead className="sticky top-0 bg-ink-900 text-left text-xs text-ink-500">
               <tr>{COLS.map(([h, cls]) => <th key={h} className={`whitespace-nowrap px-3 py-2 font-normal ${cls}`}>{h}</th>)}</tr>
             </thead>
             <tbody>
               {list.data?.episodes.map((e) => (
                 <tr key={e.id} onClick={() => setSel(e.id)}
-                  className={`h-9 cursor-pointer whitespace-nowrap border-t border-white/[0.05] hover:bg-white/[0.03] ${sel === e.id ? 'bg-m1/[0.07] shadow-[inset_2px_0_0_var(--color-m1)]' : ''}`}>
+                  className={`h-10 cursor-pointer whitespace-nowrap border-t border-ink-800 hover:bg-ink-850/70 ${sel === e.id ? 'bg-accent/[0.08]' : ''}`}>
                   <td className="px-3 font-medium text-ink-100">{e.initial_config.cell}</td>
                   <td className="hidden max-w-[22rem] truncate px-3 text-ink-400 2xl:table-cell" title={e.task}>{e.task}</td>
                   <td className="px-3"><OperatorBadge op={e.operator} /></td>
@@ -80,11 +80,11 @@ function Detail({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
   return (
     <Panel title={<span className="font-mono">{e.id}</span>} bodyClass="flex min-h-0 flex-col"
       actions={<Btn small tone="primary" onClick={() => onOpen(e.id)}>在工作台開啟</Btn>}>
-      <div className="space-y-2 border-b border-ink-800 p-3 text-xs">
+      <div className="space-y-2 border-b border-ink-800 p-3 text-[13px]">
         <div className="flex items-center gap-2"><EpisodeStatus status={e.status} /><OperatorBadge op={e.operator} />
           <span className="text-ink-500">{e.initial_config.preset} · {e.initial_config.cell}</span></div>
         <p className="text-ink-300">{e.task}</p>
-        <div className="text-[11px] text-ink-500">
+        <div className="text-xs text-ink-500">
           事後標註目標：<span className="text-ink-300">{e.hindsight_goal || '（尚未標註）'}</span>
         </div>
         <div className="flex gap-1.5">
@@ -96,11 +96,11 @@ function Detail({ id, onOpen }: { id: string; onOpen: (id: string) => void }) {
             {replay.isPending ? '重播中…' : '重播並比對'}</Btn>
           <Btn small tone="quiet" onClick={() => split.mutate(e.split === 'test' ? 'train' : 'test')}>
             {e.split === 'test' ? '移回訓練集' : '設為測試集（不進訓練）'}</Btn>
-          <span className="text-[10.5px] text-ink-500">引擎 {String(e.versions.engine ?? '?')}</span>
+          <span className="text-xs text-ink-500">引擎 {String(e.versions.engine ?? '?')}</span>
         </div>
         <ErrorLine error={replay.error} />
         {replay.data && (
-          <div className={`rounded border px-2 py-1.5 text-[11px] ${replay.data.reproduced ? 'border-diff/40 text-diff' : 'border-poly/40 text-poly'}`}>
+          <div className={`rounded border px-2 py-1.5 text-xs ${replay.data.reproduced ? 'border-diff/40 text-diff' : 'border-poly/40 text-poly'}`}>
             {replay.data.reproduced ? '每一步的 status 與 objective 都重現了。' : '有步驟沒有重現：'}
             {replay.data.steps.filter((s: any) => !s.match).map((s: any) => (
               <div key={s.seq} className="font-mono">#{s.seq} {s.action}: {JSON.stringify(s.original)} → {JSON.stringify(s.replayed)}</div>

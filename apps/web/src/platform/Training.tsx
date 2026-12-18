@@ -13,8 +13,8 @@ export function Training() {
   return (
     <div className="h-full min-h-0 overflow-auto p-3 scroll-thin">
       <div className="mb-3">
-        <h1 className="text-lg font-semibold text-ink-100">訓練與評估（隱式大腦與 RL 迴圈）</h1>
-        <p className="text-xs text-ink-400">操作產生資料，資料更新兩個大腦，大腦讓下一次決策更好。下面三層由左到右，越右邊越需要資料與算力。</p>
+        <h1 className="font-serif text-2xl font-medium text-ink-100">訓練與評估（隱式大腦與 RL 迴圈）</h1>
+        <p className="text-[13px] text-ink-400">操作產生資料，資料更新兩個大腦，大腦讓下一次決策更好。下面三層由左到右，越右邊越需要資料與算力。</p>
       </div>
       {/* The answer first: is the local model becoming an expert? */}
       <div className="mb-3"><Evaluation /></div>
@@ -49,9 +49,9 @@ function LoopLayer({ title, text, state }: { title: string; text: string; state:
     <div className="px-1 pt-1">
       <div className="flex items-baseline gap-2">
         <h2 className="text-sm font-semibold text-ink-100">{title}</h2>
-        <span className="text-[11px] text-ink-400">{state}</span>
+        <span className="text-xs text-ink-400">{state}</span>
       </div>
-      <p className="mt-0.5 text-xs leading-relaxed text-ink-400">{text}</p>
+      <p className="mt-0.5 text-[13px] leading-relaxed text-ink-400">{text}</p>
     </div>
   )
 }
@@ -63,7 +63,7 @@ function Predictor() {
   const latest = info.data?.versions?.[0]
   return (
     <Panel title="動作效果預測器" actions={<Btn small tone="primary" onClick={() => train.mutate()} disabled={train.isPending}>{train.isPending ? '訓練中…' : '訓練新版本'}</Btn>}
-      bodyClass="p-3 space-y-2 text-xs">
+      bodyClass="p-3 space-y-2 text-[13px]">
       <p className="text-ink-400">(狀態, 動作, 參數) → P(可行)、預期相對 Δobjective。少於 {info.data?.min_samples ?? '?'} 筆樣本時用各動作的經驗平均。</p>
       <div className="grid grid-cols-3 gap-3">
         <Stat label="目前版本" value={info.data?.active_version ? `v${info.data.active_version}` : '—'} />
@@ -86,7 +86,7 @@ function Explore() {
   })
   return (
     <Panel title="自動探索（冷啟動資料）" bodyClass="p-3 space-y-2">
-      <p className="text-xs text-ink-400">擾動 cell（縮時限、關 dummy、改成本權重…），用高 ε 策略系統性嘗試動作組合，失敗也收。</p>
+      <p className="text-[13px] text-ink-400">擾動 cell（縮時限、關 dummy、改成本權重…），用高 ε 策略系統性嘗試動作組合，失敗也收。</p>
       <Field label="cells"><input className={inputCls} value={cells} onChange={(e) => setCells(e.target.value)} /></Field>
       <Field label="episode 數"><input type="number" min={1} max={500} className={inputCls} value={n} onChange={(e) => setN(Number(e.target.value))} /></Field>
       <Btn tone="primary" onClick={() => go.mutate()} disabled={go.isPending}>開始探索</Btn>
@@ -101,7 +101,7 @@ function Datasets() {
   const exp = useQuery({ queryKey: ['exports'], queryFn: api.exports })
   const go = useMutation({ mutationFn: (k: string) => api.exportDataset(k), onSuccess: () => qc.invalidateQueries({ queryKey: ['exports'] }) })
   return (
-    <Panel title="蒸餾資料集" bodyClass="p-3 space-y-2 text-xs">
+    <Panel title="蒸餾資料集" bodyClass="p-3 space-y-2 text-[13px]">
       <div className="grid grid-cols-3 gap-3">
         <Stat label="SFT 軌跡" value={fmt(sum.data?.sft)} sub="驗證通過的成功 episode" />
         <Stat label="DPO 偏好對" value={fmt(sum.data?.dpo)} sub="推翻＋同狀態成敗對" />
@@ -112,11 +112,11 @@ function Datasets() {
           <Btn key={k} small onClick={() => go.mutate(k)} disabled={go.isPending}>{l}</Btn>
         ))}
       </div>
-      {go.data && <p className="font-mono text-[11px] text-ink-300">{go.data.path}{go.data.records != null && ` · ${go.data.records} 筆`}</p>}
+      {go.data && <p className="font-mono text-xs text-ink-300">{go.data.path}{go.data.records != null && ` · ${go.data.records} 筆`}</p>}
       <ul className="space-y-0.5">
         {exp.data?.exports.slice(0, 5).map((e) => (
-          <li key={e.name}><a className="font-mono text-[11px] text-m1 hover:underline" href={downloadUrl(e.name)}>{e.name}</a>
-            <span className="ml-2 text-[10.5px] text-ink-500">{(e.size / 1024).toFixed(1)} KB · {ago(e.mtime)}</span></li>
+          <li key={e.name}><a className="font-mono text-xs text-accent hover:underline" href={downloadUrl(e.name)}>{e.name}</a>
+            <span className="ml-2 text-xs text-ink-500">{(e.size / 1024).toFixed(1)} KB · {ago(e.mtime)}</span></li>
         ))}
       </ul>
     </Panel>
@@ -129,7 +129,7 @@ function Evaluation() {
   const hist = useQuery({ queryKey: ['evalhist'], queryFn: api.evalHistory, refetchInterval: 8000 })
   const go = useMutation({ mutationFn: (v: string) => api.evaluate(v), onSuccess: () => qc.invalidateQueries({ queryKey: ['jobs'] }) })
   return (
-    <Panel title="固定測試集評估：地端模型有沒有變成專家" bodyClass="grid gap-4 p-3 text-xs lg:grid-cols-[18rem_minmax(0,1fr)]">
+    <Panel title="固定測試集評估：地端模型有沒有變成專家" bodyClass="grid gap-4 p-3 text-[13px] lg:grid-cols-[18rem_minmax(0,1fr)]">
       <div className="space-y-2">
         <p className="text-ink-400">測試集（{ts.data?.tasks.length ?? 0} 題，不進訓練）：{ts.data?.tasks.map((t) => t.cell).join('、')}</p>
         <div className="space-y-1.5">
@@ -145,10 +145,10 @@ function Evaluation() {
       <div className="min-w-0 overflow-auto">
         {hist.data?.runs.length ? (
           <table className="w-full">
-            <thead className="text-left text-[11px] text-ink-500"><tr>{['時間', '變體', '狀態', '驗證通過率', '平均步數', '每步平均改善'].map((h, i) => <th key={h} className={`whitespace-nowrap pb-1 pr-3 font-normal ${i >= 3 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+            <thead className="text-left text-xs text-ink-500"><tr>{['時間', '變體', '狀態', '驗證通過率', '平均步數', '每步平均改善'].map((h, i) => <th key={h} className={`whitespace-nowrap pb-1 pr-3 font-normal ${i >= 3 ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
             <tbody>
               {hist.data.runs.map((r) => (
-                <tr key={r.id} className={`h-8 whitespace-nowrap border-t border-white/[0.05] ${r.status === 'aborted' ? 'opacity-45' : ''}`}>
+                <tr key={r.id} className={`h-9 whitespace-nowrap border-t border-ink-800 ${r.status === 'aborted' ? 'opacity-45' : ''}`}>
                   <td className="pr-3 text-ink-500">{ago(r.created_at)}</td>
                   <td className="pr-3 font-mono text-ink-100">{r.variant}</td>
                   <td className="pr-3 text-ink-400">{r.status === 'aborted' ? '作廢' : r.status}</td>
@@ -172,19 +172,19 @@ export function Jobs() {
   return (
     <Panel title="背景工作" bodyClass="overflow-auto scroll-thin max-h-72">
       {jobs.data?.jobs.length ? (
-        <ul className="divide-y divide-ink-800 text-xs">
+        <ul className="divide-y divide-ink-800 text-[13px]">
           {jobs.data.jobs.map((j) => (
             <li key={j.id} className="px-3 py-2">
               <div className="flex items-center gap-3">
                 <span className="font-mono text-ink-200">{j.kind}</span>
                 <span className="hidden text-ink-500 md:inline">{j.id}</span>
-                <div className="hidden h-1.5 w-40 overflow-hidden rounded bg-ink-800 sm:block"><div className="h-full bg-m1" style={{ width: `${(j.done / Math.max(1, j.total)) * 100}%` }} /></div>
+                <div className="hidden h-1.5 w-40 overflow-hidden rounded bg-ink-800 sm:block"><div className="h-full bg-accent" style={{ width: `${(j.done / Math.max(1, j.total)) * 100}%` }} /></div>
                 <span className="text-ink-400">{j.done}/{j.total}</span>
-                <span className={j.status === 'error' ? 'text-poly' : j.status === 'running' ? 'text-m1' : 'text-ink-400'}>{j.status}</span>
+                <span className={j.status === 'error' ? 'text-poly' : j.status === 'running' ? 'text-accent' : 'text-ink-400'}>{j.status}</span>
                 {j.status === 'running' && <Btn small tone="danger" onClick={() => stop.mutate(j.id)}>停止</Btn>}
               </div>
               {j.error && <p className="text-poly">{j.error}</p>}
-              {j.log.length > 0 && <p className="truncate font-mono text-[10.5px] text-ink-500">{j.log.at(-1)}</p>}
+              {j.log.length > 0 && <p className="truncate font-mono text-xs text-ink-500">{j.log.at(-1)}</p>}
             </li>
           ))}
         </ul>

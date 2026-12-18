@@ -38,15 +38,15 @@ const TABS: [Tab, string][] = [
 
 function Tabs({ tab, onChange }: { tab: Tab; onChange: (t: Tab) => void }) {
   return (
-    <nav className="flex items-center gap-1">
+    <nav className="flex items-center gap-0.5">
       {TABS.map(([key, label], i) => (
         <span key={key} className="flex items-center">
           {/* The first two are the studio; the rest are the platform's. */}
-          {i === 2 && <span className="mx-2 h-4 w-px bg-white/10" />}
+          {i === 2 && <span className="mx-2 h-4 w-px bg-ink-700" />}
           <button
             onClick={() => onChange(key)}
-            className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition ${
-              tab === key ? 'bg-white/[0.08] text-ink-100' : 'text-ink-400 hover:text-ink-200'
+            className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] transition ${
+              tab === key ? 'bg-ink-850 font-medium text-ink-100' : 'text-ink-400 hover:bg-ink-850/60 hover:text-ink-200'
             }`}
           >
             {label}
@@ -82,7 +82,7 @@ function DevelopZone({ sandbox }: { sandbox: ReactNode }) {
   const [sub, setSub] = useState<'sandbox' | 'algebra'>('sandbox')
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-ink-950">
-      <div className="px-4 pt-2">
+      <div className="px-4 py-2.5">
         <SubTabs value={sub} onChange={setSub} items={[
           ['sandbox', '沙盒（和 agent 討論、寫 Python 積木）'], ['algebra', '積木代數（組合、驗證、證明）'],
         ]} />
@@ -97,7 +97,7 @@ function ExperimentZone({ openEpisode }: { openEpisode: (id: string) => void }) 
   const [sub, setSub] = useState<'batch' | 'sweep' | 'netlist'>('batch')
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-ink-950">
-      <div className="px-4 pt-2">
+      <div className="px-4 py-2.5">
         <SubTabs value={sub} onChange={setSub} items={[
           ['batch', '批次實驗（artifact × cells）'], ['sweep', '繞線參數掃描（固定 placement）'], ['netlist', 'Netlist → Layout'],
         ]} />
@@ -144,8 +144,7 @@ function Studio() {
       />
 
       {error && phase !== 'offline' && tab === 'develop' && (
-        <p className="border-b border-rose-900/60 bg-rose-950/40 px-4 py-1.5
-                      text-xs text-rose-200">
+        <p className="mx-4 mt-2 rounded-lg bg-poly/10 px-3 py-2 text-[13px] text-poly">
           {readableError(error.message)}
         </p>
       )}

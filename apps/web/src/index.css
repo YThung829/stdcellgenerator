@@ -1,50 +1,105 @@
 @import "tailwindcss";
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
 @import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource-variable/source-serif-4/index.css";
 
-/* Design tokens for the platform pages.
+/* Design tokens.
  *
- * The palette borrows from layout viewers: the accents ARE the mask layers
- * (M0 amber, M1 cyan, M2 magenta, diffusion green, poly red), so a colour on
- * a chart means the same thing it means in the layout. Status colours reuse
- * them: verified = diffusion green, failure = poly red. Everything else is a
- * quiet graphite ramp so the layout drawing carries the page. */
+ * The look follows the Claude apps: warm paper neutrals, a serif for the
+ * few words that name a page or carry a headline number, a plain system sans
+ * for everything else, and a single clay accent for "this is the thing to
+ * press / the thing selected". Monospace is kept for identifiers and code.
+ *
+ * The ink ramp is semantic, not literal: ink-950 is the page, ink-900 a
+ * surface on it, ink-100 the strongest text. Light and dark both fill the
+ * same names, so components never ask which theme they are in.
+ *
+ * The mask-layer colours (M0 amber, M1 cyan, M2 magenta, diffusion green,
+ * poly red) keep their meaning in drawings and status; they are deepened in
+ * the light theme so they stay readable as text on paper. */
 @theme {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans TC",
+    "Microsoft JhengHei UI", "PingFang TC", sans-serif;
+  --font-serif: "Source Serif 4 Variable", Georgia, "Noto Sans TC", "Microsoft JhengHei UI", "PingFang TC", serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
 
-  --color-ink-950: #12161b;
-  --color-ink-900: #171c22;
-  --color-ink-850: #1c222a;
-  --color-ink-800: #232a33;
-  --color-ink-700: #2f3843;
-  --color-ink-600: #3f4a57;
-  --color-ink-500: #5d6976;
-  --color-ink-400: #8590a0;
-  --color-ink-300: #aab3bf;
-  --color-ink-200: #cfd5dc;
-  --color-ink-100: #e8ebef;
+  --color-ink-950: #f5f3ee;
+  --color-ink-900: #fdfcfa;
+  --color-ink-850: #efece5;
+  --color-ink-800: #e5e1d8;
+  --color-ink-700: #d5d0c5;
+  --color-ink-600: #b9b3a6;
+  --color-ink-500: #8b857a;
+  --color-ink-400: #6c675e;
+  --color-ink-300: #504c45;
+  --color-ink-200: #3b3834;
+  --color-ink-100: #1f1e1c;
 
-  --color-m0: #e3a83b;
-  --color-m1: #46b3d9;
-  --color-m2: #cf5f9e;
-  --color-diff: #5aa877;
-  --color-poly: #d9604c;
+  --color-accent: #c6613f;
+  --color-on-accent: #ffffff;
+
+  --color-m0: #b27716;
+  --color-m1: #2a8bb0;
+  --color-m2: #b2467e;
+  --color-diff: #3f8758;
+  --color-poly: #c2463a;
+
+  /* The old studio pages speak slate; point them at the same warm ramp. */
+  --color-slate-950: var(--color-ink-950);
+  --color-slate-900: var(--color-ink-900);
+  --color-slate-800: var(--color-ink-800);
+  --color-slate-700: var(--color-ink-700);
+  --color-slate-600: var(--color-ink-600);
+  --color-slate-500: var(--color-ink-500);
+  --color-slate-400: var(--color-ink-400);
+  --color-slate-300: var(--color-ink-300);
+  --color-slate-200: var(--color-ink-200);
+  --color-slate-100: var(--color-ink-100);
+
+  --radius-panel: 0.875rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-ink-950: #1f1e1d;
+    --color-ink-900: #272624;
+    --color-ink-850: #2e2d2a;
+    --color-ink-800: #383633;
+    --color-ink-700: #46443f;
+    --color-ink-600: #5c5a54;
+    --color-ink-500: #87847b;
+    --color-ink-400: #a4a197;
+    --color-ink-300: #c3c0b7;
+    --color-ink-200: #dbd8d0;
+    --color-ink-100: #f3f1ec;
+
+    --color-accent: #d97757;
+
+    --color-m0: #e3a83b;
+    --color-m1: #46b3d9;
+    --color-m2: #cf5f9e;
+    --color-diff: #5aa877;
+    --color-poly: #e06a56;
+    color-scheme: dark;
+  }
 }
 
 html, body, #root { height: 100%; }
-body { font-family: var(--font-sans); font-feature-settings: "tnum" 1; }
+body {
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
+  background: var(--color-ink-950);
+  color: var(--color-ink-200);
+  -webkit-font-smoothing: antialiased;
+}
 
-:focus-visible { outline: 2px solid var(--color-m1); outline-offset: 2px; }
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-accent) 70%, transparent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
 
-/* Thin scrollbars inside dense panels. */
 .scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-ink-700) transparent; }
 
-/* Wiki pages are prose: give them a readable measure. */
-.prose-page { max-width: 72ch; line-height: 1.6; }
+/* Wiki pages are prose: a readable measure and the serif, as Claude sets
+ * its own long answers. */
+.prose-page { max-width: 72ch; line-height: 1.7; font-family: var(--font-serif); font-size: 15px; }

@@ -8,9 +8,9 @@ import { RunTable } from './RunTable'
 
 const STATUS_CHIP: Record<RunStatus, string> = {
   pending: 'bg-slate-400/15 text-slate-300',
-  running: 'bg-amber-400/15 text-amber-300',
-  done: 'bg-emerald-400/15 text-emerald-300',
-  failed: 'bg-rose-400/15 text-rose-300',
+  running: 'bg-m0/10 text-m0',
+  done: 'bg-diff/10 text-diff',
+  failed: 'bg-poly/10 text-poly',
   cancelled: 'bg-slate-500/15 text-slate-400',
 }
 
@@ -28,13 +28,13 @@ function ExperimentRow({ experiment, selected, onSelect }: {
                   hover:bg-slate-800/40 ${selected ? 'bg-slate-800/60' : ''}`}
     >
       <div className="flex items-center gap-2">
-        <span className="truncate text-xs text-slate-200">{experiment.name}</span>
-        <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px]
+        <span className="truncate text-[13px] text-slate-200">{experiment.name}</span>
+        <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[11px]
                           font-medium ${STATUS_CHIP[experiment.status]}`}>
           {experiment.status}
         </span>
       </div>
-      <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-slate-500">
+      <div className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-slate-500">
         <span>{experiment.preset}</span>
         <span>{done}/{total}</span>
       </div>
@@ -83,7 +83,7 @@ export function Experiments() {
                         border-slate-800 bg-slate-900">
         <NewExperiment onCreated={setSelectedId} />
         <div className="px-3 py-2">
-          <h2 className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+          <h2 className="text-sm font-semibold text-ink-100">
             實驗 ({list.data?.length ?? 0})
           </h2>
         </div>
@@ -96,7 +96,7 @@ export function Experiments() {
           />
         ))}
         {list.data?.length === 0 && (
-          <p className="px-3 text-[11px] leading-relaxed text-slate-500">
+          <p className="px-3 text-xs leading-relaxed text-slate-500">
             還沒有實驗。挑一個 artifact 和幾顆 cell 就能開始。
           </p>
         )}
@@ -105,7 +105,7 @@ export function Experiments() {
       <main className="flex min-w-0 flex-1 flex-col bg-slate-950">
         {!experiment ? (
           <div className="flex h-full items-center justify-center">
-            <p className="max-w-sm text-center text-xs leading-relaxed text-slate-500">
+            <p className="max-w-sm text-center text-[13px] leading-relaxed text-slate-500">
               左邊建立一個實驗。每顆 cell 會是一個 run，各自解、各自可取消。
               比較請看 objective 與 walltime——同一個模型跑兩次，版面可能不同而
               成本相同。
@@ -118,15 +118,15 @@ export function Experiments() {
               <span className="text-sm font-medium text-slate-100">
                 {experiment.name}
               </span>
-              <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium
+              <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium
                                 ${STATUS_CHIP[experiment.status]}`}>
                 {experiment.status}
               </span>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-xs text-slate-500">
                 {experiment.preset} · max_time {experiment.max_time}s
               </span>
               {experiment.artifact_id && (
-                <span className="font-mono text-[10px] text-slate-600">
+                <span className="font-mono text-[11px] text-slate-600">
                   {experiment.artifact_id}
                 </span>
               )}
@@ -134,7 +134,7 @@ export function Experiments() {
                 <button
                   onClick={() => cancel.mutate()}
                   disabled={cancel.isPending}
-                  className="ml-auto rounded px-2 py-0.5 text-[11px] text-slate-300
+                  className="ml-auto rounded px-2 py-0.5 text-xs text-slate-300
                              ring-1 ring-slate-700 hover:bg-slate-800
                              disabled:opacity-40"
                 >

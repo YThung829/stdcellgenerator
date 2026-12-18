@@ -5,10 +5,10 @@ export function Panel({ title, actions, children, className = '', bodyClass = ''
   title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string
 }) {
   return (
-    <section className={`flex min-h-0 flex-col rounded-lg border border-white/[0.07] bg-ink-900 ${className}`}>
+    <section className={`flex min-h-0 flex-col rounded-[var(--radius-panel)] border border-ink-800 bg-ink-900 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ${className}`}>
       {(title || actions) && (
-        <header className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2">
-          <h2 className="truncate text-[13px] font-semibold text-ink-100">{title}</h2>
+        <header className="flex items-center justify-between gap-3 px-4 pb-2 pt-3">
+          <h2 className="truncate text-sm font-semibold text-ink-100">{title}</h2>
           <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
         </header>
       )}
@@ -23,14 +23,14 @@ export function Btn({ children, onClick, disabled, tone = 'plain', title, type =
   type?: 'button' | 'submit'; small?: boolean
 }) {
   const tones: Record<Tone, string> = {
-    plain: 'border-ink-600 bg-ink-800 text-ink-100 hover:bg-ink-700',
-    primary: 'border-m1/60 bg-m1/15 text-m1 hover:bg-m1/25',
-    danger: 'border-poly/50 bg-poly/10 text-poly hover:bg-poly/20',
-    quiet: 'border-transparent bg-transparent text-ink-400 hover:text-ink-100',
+    plain: 'border-ink-700 bg-ink-900 text-ink-100 hover:bg-ink-850',
+    primary: 'border-transparent bg-accent text-on-accent hover:brightness-105',
+    danger: 'border-poly/40 bg-transparent text-poly hover:bg-poly/10',
+    quiet: 'border-transparent bg-transparent text-ink-400 hover:bg-ink-850 hover:text-ink-100',
   }
   return (
     <button type={type} title={title} onClick={onClick} disabled={disabled}
-      className={`whitespace-nowrap rounded border ${small ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'} font-medium
+      className={`whitespace-nowrap rounded-lg border ${small ? 'px-2 py-0.5 text-[13px]' : 'px-3 py-1.5 text-[13px]'} font-medium
         transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${tones[tone]}`}>
       {children}
     </button>
@@ -40,29 +40,29 @@ export function Btn({ children, onClick, disabled, tone = 'plain', title, type =
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-ink-400">{label}</span>
+      <span className="mb-1 block text-[13px] text-ink-400">{label}</span>
       {children}
-      {hint && <span className="mt-0.5 block text-[10.5px] text-ink-500">{hint}</span>}
+      {hint && <span className="mt-0.5 block text-xs text-ink-500">{hint}</span>}
     </label>
   )
 }
 
 export const inputCls =
-  'w-full rounded border border-ink-700 bg-ink-950 px-2 py-1 text-xs text-ink-100 placeholder:text-ink-500 focus:border-m1/70 focus:outline-none'
+  'w-full rounded-lg border border-ink-700 bg-ink-900 px-2.5 py-1.5 text-[13px] text-ink-100 placeholder:text-ink-500 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15'
 
 const OP_STYLE: Record<string, string> = {
-  human: 'text-m0 border-m0/40',
-  cloud_model: 'text-m2 border-m2/40',
-  local_model: 'text-m1 border-m1/40',
-  auto_explore: 'text-ink-300 border-ink-600',
-  replay: 'text-ink-400 border-ink-700',
+  human: 'text-m0 bg-m0/10',
+  cloud_model: 'text-m2 bg-m2/10',
+  local_model: 'text-m1 bg-m1/10',
+  auto_explore: 'text-ink-300 bg-ink-850',
+  replay: 'text-ink-400 bg-ink-850',
 }
 const OP_LABEL: Record<string, string> = {
   human: '人', cloud_model: '雲端老師', local_model: '地端 agent', auto_explore: '自動探索', replay: '重播',
 }
 export function OperatorBadge({ op }: { op: Operator | string }) {
   return (
-    <span className={`inline-block whitespace-nowrap rounded border px-1.5 text-[10.5px] leading-4 ${OP_STYLE[op] ?? 'text-ink-300 border-ink-600'}`}>
+    <span className={`inline-block whitespace-nowrap rounded-full px-2 text-xs leading-5 ${OP_STYLE[op] ?? 'text-ink-300 bg-ink-850'}`}>
       {OP_LABEL[op] ?? op}
     </span>
   )
@@ -71,7 +71,7 @@ export function OperatorBadge({ op }: { op: Operator | string }) {
 export function StatusDot({ status }: { status: string }) {
   const s = status.toUpperCase()
   const color = s === 'OPTIMAL' || s === 'FEASIBLE' || s === 'SUCCESS' || s === 'DONE' ? 'bg-diff'
-    : s === 'OPEN' || s === 'RUNNING' ? 'bg-m1'
+    : s === 'OPEN' || s === 'RUNNING' ? 'bg-accent'
     : s === 'QUERY' ? 'bg-ink-500'
     : s === 'UNVERIFIED' ? 'bg-m0' : 'bg-poly'
   return <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${color}`} />
@@ -82,7 +82,7 @@ const EP_STATUS: Record<string, string> = {
 }
 export function EpisodeStatus({ status }: { status: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-ink-200">
+    <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-200">
       <StatusDot status={status} />{EP_STATUS[status] ?? status}
     </span>
   )
@@ -91,9 +91,9 @@ export function EpisodeStatus({ status }: { status: string }) {
 export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] text-ink-400">{label}</div>
-      <div className="truncate text-lg font-semibold leading-tight text-ink-100">{value}</div>
-      {sub && <div className="text-[11px] text-ink-500">{sub}</div>}
+      <div className="text-[13px] text-ink-400">{label}</div>
+      <div className="mt-0.5 truncate font-serif text-[22px] font-medium leading-tight text-ink-100">{value}</div>
+      {sub && <div className="text-[13px] text-ink-500">{sub}</div>}
     </div>
   )
 }
@@ -123,22 +123,22 @@ export function ago(ts: number): string {
 
 export function ErrorLine({ error }: { error: unknown }) {
   if (!error) return null
-  return <p className="rounded border border-poly/40 bg-poly/10 px-2 py-1 text-xs text-poly">{(error as Error).message ?? String(error)}</p>
+  return <p className="rounded-lg bg-poly/10 px-3 py-1.5 text-[13px] text-poly">{(error as Error).message ?? String(error)}</p>
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="flex h-full min-h-24 items-center justify-center p-6 text-center text-xs text-ink-500">{children}</div>
+  return <div className="flex h-full min-h-24 items-center justify-center p-6 text-center text-[13px] text-ink-500">{children}</div>
 }
 
 export function SubTabs<T extends string>({ value, onChange, items }: {
   value: T; onChange: (v: T) => void; items: [T, string][]
 }) {
   return (
-    <div className="flex gap-4 whitespace-nowrap border-b border-white/[0.06] px-1">
+    <div className="flex gap-1 whitespace-nowrap">
       {items.map(([k, label]) => (
         <button key={k} onClick={() => onChange(k)}
-          className={`-mb-px border-b-2 px-1 pb-2 pt-1 text-[13px] transition-colors ${value === k
-            ? 'border-m1 text-ink-100' : 'border-transparent text-ink-400 hover:text-ink-200'}`}>
+          className={`rounded-full px-3 py-1 text-[13px] transition-colors ${value === k
+            ? 'bg-ink-850 font-medium text-ink-100 ring-1 ring-ink-800' : 'text-ink-400 hover:bg-ink-850/60 hover:text-ink-200'}`}>
           {label}
         </button>
       ))}

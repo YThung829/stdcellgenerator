@@ -26,7 +26,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
 
   if (!layout || !geom) {
     return (
-      <div style={{ height }} className="flex items-center justify-center rounded border border-dashed border-ink-700 text-xs text-ink-500">
+      <div style={{ height }} className="flex items-center justify-center rounded border border-dashed border-ink-700 text-[13px] text-ink-500">
         還沒有解。先執行 solve_full，版面會畫在這裡。
       </div>
     )
@@ -42,7 +42,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
         role="img" aria-label="cell layout">
         {/* track grid */}
         {Array.from({ length: Math.ceil(W / 15) + 1 }, (_, i) => minX + i * 15).map((x) => (
-          <line key={`g${x}`} x1={x} x2={x} y1={minY} y2={maxY} stroke="#ffffff" strokeOpacity={0.035} strokeWidth={0.6} />
+          <line key={`g${x}`} x1={x} x2={x} y1={minY} y2={maxY} stroke="var(--color-ink-100)" strokeOpacity={0.06} strokeWidth={0.6} />
         ))}
         {layout.placement.map((p) => {
           const y0 = fy(p.y + p.height)
@@ -66,7 +66,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
           const [la, ra, ca] = s.a, [lb, rb, cb] = s.b
           if (la === lb) {
             return (
-              <line key={i} x1={ca} y1={fy(ra)} x2={cb} y2={fy(rb)} stroke={LAYER[la] ?? '#fff'}
+              <line key={i} x1={ca} y1={fy(ra)} x2={cb} y2={fy(rb)} stroke={LAYER[la] ?? 'var(--color-ink-100)'}
                 strokeWidth={WIDTH[la] ?? 3} strokeLinecap="round" opacity={dim(s.net)}
                 onMouseEnter={() => setFocus(s.net)} onMouseLeave={() => setFocus(null)}>
                 <title>{`${s.net}  M${la}`}</title>
@@ -81,7 +81,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
           )
         })}
       </svg>
-      <div className="w-28 shrink-0 space-y-3 text-[11px]">
+      <div className="w-28 shrink-0 space-y-3 text-xs">
         <div className="space-y-1">
           {['M0', 'M1', 'M2'].map((m, i) => (
             <div key={m} className="flex items-center gap-2 text-ink-300">
@@ -96,7 +96,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
           <div className="flex flex-wrap gap-1">
             {nets.map((n) => (
               <button key={n} onMouseEnter={() => setFocus(n)} onMouseLeave={() => setFocus(null)}
-                className={`rounded border px-1 font-mono text-[10.5px] ${focus === n ? 'border-m1 text-m1' : 'border-ink-700 text-ink-300'}`}>
+                className={`rounded border px-1 font-mono text-xs ${focus === n ? 'border-m1 text-m1' : 'border-ink-700 text-ink-300'}`}>
                 {n}
               </button>
             ))}

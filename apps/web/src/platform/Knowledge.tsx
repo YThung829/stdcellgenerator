@@ -12,8 +12,8 @@ export function Knowledge() {
     <div className="flex h-full min-h-0 flex-col p-3">
       <div className="mb-3 flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold text-ink-100">知識庫（顯式大腦）</h1>
-          <p className="text-xs text-ink-400">規則是法律；playbook 是從成功與失敗中數出來的策略；每一條都連回產生它的 episode。</p>
+          <h1 className="font-serif text-2xl font-medium text-ink-100">知識庫（顯式大腦）</h1>
+          <p className="text-[13px] text-ink-400">規則是法律；playbook 是從成功與失敗中數出來的策略；每一條都連回產生它的 episode。</p>
         </div>
         <LintButton />
       </div>
@@ -36,7 +36,7 @@ function LintButton() {
   const qc = useQueryClient()
   const lint = useMutation({ mutationFn: api.lint, onSuccess: () => qc.invalidateQueries({ queryKey: ['playbook'] }) })
   return (
-    <div className="text-right text-[11px] text-ink-400">
+    <div className="text-right text-xs text-ink-400">
       <Btn onClick={() => lint.mutate()} disabled={lint.isPending}>{lint.isPending ? '體檢中…' : '知識體檢（lint）'}</Btn>
       {lint.data && <div className="mt-1">掃了 {lint.data.episodes_scanned} 個 episode、{lint.data.entries} 條策略，標記 {lint.data.flagged.length} 條</div>}
     </div>
@@ -55,19 +55,19 @@ function Search() {
             placeholder="例如：diffusion break、via cost、M2 擁擠、placement.diffusion_alignment" />
           <Btn type="submit" tone="primary">搜尋</Btn>
         </form>
-        {!submitted && <p className="text-xs text-ink-500">搜尋範圍：規則、積木、wiki 頁、playbook 條目。agent 用的是同一個查詢（query_knowledge）。</p>}
+        {!submitted && <p className="text-[13px] text-ink-500">搜尋範圍：規則、積木、wiki 頁、playbook 條目。agent 用的是同一個查詢（query_knowledge）。</p>}
         <ul className="max-w-3xl space-y-2">
           {res.data?.hits.map((h: any) => (
             <li key={h.doc_id} className="rounded border border-ink-800 px-3 py-2">
-              <div className="flex items-center gap-2 text-xs">
-                <span className="rounded border border-ink-700 px-1 text-[10.5px] text-ink-400">{{ rule: '規則', wiki: 'wiki', playbook: 'playbook' }[h.kind as string] ?? h.kind}</span>
+              <div className="flex items-center gap-2 text-[13px]">
+                <span className="rounded border border-ink-700 px-1 text-xs text-ink-400">{{ rule: '規則', wiki: 'wiki', playbook: 'playbook' }[h.kind as string] ?? h.kind}</span>
                 <span className="font-medium text-ink-100">{h.title}</span>
-                <span className="ml-auto font-mono text-[10.5px] text-ink-500">{h.doc_id}</span>
+                <span className="ml-auto font-mono text-xs text-ink-500">{h.doc_id}</span>
               </div>
               <p className="mt-1 text-[11.5px] text-ink-400">{h.snippet}</p>
             </li>
           ))}
-          {res.data && !res.data.hits.length && <li className="text-xs text-ink-500">沒有結果。關鍵字至少三個字元（trigram 索引）。</li>}
+          {res.data && !res.data.hits.length && <li className="text-[13px] text-ink-500">沒有結果。關鍵字至少三個字元（trigram 索引）。</li>}
         </ul>
       </Panel>
     </div>
@@ -89,21 +89,21 @@ function Playbook() {
   const entries = pb.data?.entries ?? []
   return (
     <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <Panel title={`策略條目（${entries.length}）`} actions={<span className="text-[11px] text-ink-500">有效 ≥ {pb.data?.threshold} 次且多於有害才升為「已驗證」</span>}
+      <Panel title={`策略條目（${entries.length}）`} actions={<span className="text-xs text-ink-500">有效 ≥ {pb.data?.threshold} 次且多於有害才升為「已驗證」</span>}
         bodyClass="overflow-auto scroll-thin">
         {entries.length ? (
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-ink-900 text-left text-[11px] text-ink-500">
+          <table className="w-full text-[13px]">
+            <thead className="sticky top-0 bg-ink-900 text-left text-xs text-ink-500">
               <tr>{['動作與條件', '有效 / 有害 / 無效', '狀態'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-normal">{h}</th>)}</tr>
             </thead>
             <tbody>
               {entries.map((e) => {
                 const total = e.helpful + e.harmful + e.neutral || 1
                 return (
-                  <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-white/[0.05] hover:bg-white/[0.03] ${sel?.id === e.id ? 'bg-m1/[0.07] shadow-[inset_2px_0_0_var(--color-m1)]' : ''}`}>
+                  <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850/70 ${sel?.id === e.id ? 'bg-accent/[0.08]' : ''}`}>
                     <td className="max-w-0 px-3 py-2">
                       <div className="truncate font-mono text-ink-100" title={e.action}>{e.action}</div>
-                      <div className="truncate text-[11px] text-ink-500" title={e.condition_text.join('；')}>
+                      <div className="truncate text-xs text-ink-500" title={e.condition_text.join('；')}>
                         <span className="font-mono text-ink-600">{e.id}</span> · {e.condition_text.join('；')}
                       </div>
                     </td>
@@ -112,7 +112,7 @@ function Playbook() {
                         <span className="bg-diff" style={{ width: `${(e.helpful / total) * 100}%` }} />
                         <span className="bg-poly" style={{ width: `${(e.harmful / total) * 100}%` }} />
                       </div>
-                      <span className="text-[10.5px] text-ink-500">{e.helpful} / {e.harmful} / {e.neutral}</span>
+                      <span className="text-xs text-ink-500">{e.helpful} / {e.harmful} / {e.neutral}</span>
                     </td>
                     <td className={`whitespace-nowrap px-3 ${e.status === 'active' ? 'text-diff' : e.status === 'avoid' ? 'text-poly' : 'text-ink-400'}`}>
                       {STATUS_LABEL[e.status] ?? e.status}{e.lint_note && <span className="ml-1 text-m0" title={e.lint_note}>⚑</span>}
@@ -127,10 +127,10 @@ function Playbook() {
       <Panel title={sel ? sel.id : '條目'} bodyClass="space-y-3 p-3 overflow-auto scroll-thin">
         {sel ? (
           <>
-            <div className="text-xs text-ink-300">當 <b className="text-ink-100">{sel.condition_text.join('、')}</b></div>
-            <div className="font-mono text-xs text-m1">{sel.action}</div>
+            <div className="text-[13px] text-ink-300">當 <b className="text-ink-100">{sel.condition_text.join('、')}</b></div>
+            <div className="font-mono text-[13px] text-ink-100">{sel.action}</div>
             <div>
-              <div className="mb-1 text-[11px] text-ink-400">建議（人可以改寫；計數由系統維護）</div>
+              <div className="mb-1 text-xs text-ink-400">建議（人可以改寫；計數由系統維護）</div>
               <textarea className={`${inputCls} h-20`} value={advice} onChange={(e) => setAdvice(e.target.value)} />
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 <Btn small tone="primary" onClick={() => edit.mutate({ advice })} disabled={advice === sel.advice}>儲存建議</Btn>
@@ -140,11 +140,11 @@ function Playbook() {
               </div>
               <ErrorLine error={edit.error} />
             </div>
-            {sel.lint_note && <p className="rounded border border-m0/40 px-2 py-1 text-[11px] text-m0">{sel.lint_note}</p>}
-            <div className="text-[11px] text-ink-500">來源 {sel.source} · 學自引擎 {sel.applies_to.engine ?? '?'} · 更新 {ago(sel.updated_at)}</div>
+            {sel.lint_note && <p className="rounded border border-m0/40 px-2 py-1 text-xs text-m0">{sel.lint_note}</p>}
+            <div className="text-xs text-ink-500">來源 {sel.source} · 學自引擎 {sel.applies_to.engine ?? '?'} · 更新 {ago(sel.updated_at)}</div>
             <div>
-              <div className="mb-1 text-[11px] text-ink-400">證據（最近 20 筆）</div>
-              <ul className="space-y-0.5 font-mono text-[11px]">
+              <div className="mb-1 text-xs text-ink-400">證據（最近 20 筆）</div>
+              <ul className="space-y-0.5 font-mono text-xs">
                 {sel.evidence.map((ev, i) => (
                   <li key={i} className={ev.verdict === 'helpful' ? 'text-diff' : ev.verdict === 'harmful' ? 'text-poly' : 'text-ink-500'}>
                     {ev.episode} #{ev.seq} {ev.verdict}
@@ -169,7 +169,7 @@ function Rules() {
         bodyClass="overflow-auto scroll-thin">
         <ul className="divide-y divide-ink-800">
           {list.map((r) => (
-            <li key={r.id} className="px-3 py-1.5 text-xs">
+            <li key={r.id} className="px-3 py-1.5 text-[13px]">
               <span className="font-mono text-ink-100">{r.id}</span>
               <p className="text-[11.5px] text-ink-400">{r.description || '（沒有說明）'}</p>
             </li>
@@ -177,12 +177,12 @@ function Rules() {
         </ul>
       </Panel>
       <Panel title={`積木（constraint blocks，${rules.data?.blocks.length ?? 0}）`} bodyClass="overflow-auto scroll-thin p-3 space-y-2">
-        <p className="text-[11px] text-ink-500">開發區匯出的 artifact 會自動出現在這裡，可以用 add_block 掛到任何 episode。組不出來的規則就回開發區補積木。</p>
+        <p className="text-xs text-ink-500">開發區匯出的 artifact 會自動出現在這裡，可以用 add_block 掛到任何 episode。組不出來的規則就回開發區補積木。</p>
         {rules.data?.blocks.map((b) => (
-          <div key={b.id} className="rounded border border-ink-800 px-2.5 py-1.5 text-xs">
-            <div className="flex items-center gap-2"><span className="font-mono text-ink-100">{b.id}</span><span className="text-[10.5px] text-ink-500">{b.stage}</span></div>
-            <p className="text-[11px] text-ink-400">{b.description}</p>
-            <p className="text-[10.5px] text-ink-500">{b.origin}</p>
+          <div key={b.id} className="rounded border border-ink-800 px-2.5 py-1.5 text-[13px]">
+            <div className="flex items-center gap-2"><span className="font-mono text-ink-100">{b.id}</span><span className="text-xs text-ink-500">{b.stage}</span></div>
+            <p className="text-xs text-ink-400">{b.description}</p>
+            <p className="text-xs text-ink-500">{b.origin}</p>
           </div>
         ))}
       </Panel>
@@ -208,13 +208,13 @@ function Wiki() {
   }
   return (
     <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <Panel title="頁面" bodyClass="overflow-auto scroll-thin p-2 text-xs">
+      <Panel title="頁面" bodyClass="overflow-auto scroll-thin p-2 text-[13px]">
         {Object.entries(groups).map(([g, pages]) => (
           <details key={g} open={g === '·' || g === 'actions' || g === 'patterns'} className="mb-1">
             <summary className="cursor-pointer py-0.5 text-ink-400">{g === '·' ? '根目錄' : g}（{pages.length}）</summary>
             {pages.map((p) => (
               <button key={p} onClick={() => setPath(p)}
-                className={`block w-full truncate rounded px-2 py-0.5 text-left font-mono text-[11px] ${path === p ? 'bg-ink-800 text-ink-100' : 'text-ink-300 hover:bg-ink-850'}`}>
+                className={`block w-full truncate rounded px-2 py-0.5 text-left font-mono text-xs ${path === p ? 'bg-ink-800 text-ink-100' : 'text-ink-300 hover:bg-ink-850'}`}>
                 {p.split('/').at(-1)}
               </button>
             ))}
@@ -230,7 +230,7 @@ function Wiki() {
         ) : (
           <>
             <textarea className={`${inputCls} min-h-0 flex-1 font-mono text-[12px]`} value={draft} onChange={(e) => setDraft(e.target.value)} />
-            <p className="mt-1 text-[10.5px] text-ink-500">auto 區塊由系統重算，儲存時會保留系統版本；其他內容歸你。</p>
+            <p className="mt-1 text-xs text-ink-500">auto 區塊由系統重算，儲存時會保留系統版本；其他內容歸你。</p>
           </>
         )}
         <ErrorLine error={save.error} />
@@ -244,8 +244,8 @@ function Cases() {
   return (
     <Panel title="案例庫（以狀態向量做相似度檢索）" className="h-full" bodyClass="overflow-auto scroll-thin">
       {cases.data?.cases.length ? (
-        <table className="w-full text-xs">
-          <thead className="sticky top-0 bg-ink-900 text-left text-[11px] text-ink-500">
+        <table className="w-full text-[13px]">
+          <thead className="sticky top-0 bg-ink-900 text-left text-xs text-ink-500">
             <tr>{['Episode', 'Cell', '結果', '改善', '做了什麼'].map((h) => <th key={h} className="px-3 py-2 font-normal">{h}</th>)}</tr>
           </thead>
           <tbody>
@@ -255,7 +255,7 @@ function Cases() {
                 <td className="px-3 text-ink-100">{c.cell}</td>
                 <td className="px-3 text-ink-300">{c.outcome}</td>
                 <td className="px-3 text-ink-200">{c.improvement == null ? '—' : `${fmt(c.improvement * 100, 1)}%`}</td>
-                <td className="px-3 font-mono text-[11px] text-ink-400">{c.actions.join(' → ')}</td>
+                <td className="px-3 font-mono text-xs text-ink-400">{c.actions.join(' → ')}</td>
               </tr>
             ))}
           </tbody>
@@ -270,7 +270,7 @@ function Gaps() {
   return (
     <Panel title="模型缺口：驗證器抓到、但 CP-SAT 模型沒擋住的違規" className="h-full" bodyClass="overflow-auto scroll-thin">
       {gaps.data?.gaps.length ? (
-        <ul className="divide-y divide-ink-800 text-xs">
+        <ul className="divide-y divide-ink-800 text-[13px]">
           {gaps.data.gaps.map((g) => (
             <li key={g.id} className="px-3 py-1.5">
               <span className="font-mono text-ink-400">{g.episode_id} #{g.event_id}</span>

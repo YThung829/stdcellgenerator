@@ -25,8 +25,8 @@ function Button({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonEle
   return (
     <button
       {...props}
-      className="rounded px-2.5 py-1 text-xs font-medium text-ink-200
-                 ring-1 ring-white/10 transition hover:bg-white/[0.06]
+      className="rounded-lg px-3 py-1.5 text-[13px] font-medium text-ink-200
+                 ring-1 ring-ink-700 transition hover:bg-ink-850
                  hover:text-ink-100 disabled:cursor-not-allowed
                  disabled:opacity-35 disabled:hover:bg-transparent"
     >
@@ -52,13 +52,15 @@ export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
                              onRebuild, tabs, showSandboxControls = true }: Props) {
   const live = phase === 'ready'
   return (
-    <header className="flex items-center gap-3 whitespace-nowrap border-b border-white/[0.06]
-                       bg-ink-900 px-4 py-2">
-      <span className="shrink-0 text-sm font-semibold text-ink-100">CellGenerator Studio</span>
+    <header className="flex items-center gap-4 whitespace-nowrap border-b border-ink-800
+                       bg-ink-950 px-4 py-2">
+      <span className="shrink-0 font-serif text-[17px] font-medium text-ink-100">
+        <span className="mr-1.5 text-accent">✻</span>CellGenerator Studio
+      </span>
       <div className="min-w-0 overflow-x-auto scroll-thin">{tabs}</div>
 
       {showSandboxControls && (
-      <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${PHASE_STYLE[phase]}`}>
+      <span className={`inline-flex shrink-0 items-center gap-1.5 text-[13px] ${PHASE_STYLE[phase]}`}>
         <span
           className={`h-1.5 w-1.5 rounded-full bg-current
                       ${phase === 'restoring' || phase === 'connecting' ? 'animate-pulse' : ''}`}
@@ -68,14 +70,14 @@ export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
       )}
 
       {showSandboxControls &&
-        <code className="hidden text-xs text-ink-500 xl:inline">{SANDBOX_ID}</code>}
+        <code className="hidden text-[13px] text-ink-500 xl:inline">{SANDBOX_ID}</code>}
       {backend && (
-        <span className="hidden text-xs text-ink-500 lg:inline">
+        <span className="hidden text-[13px] text-ink-500 lg:inline">
           backend <span className="text-ink-400">{backend}</span>
         </span>
       )}
       {showSandboxControls && sandbox?.restored_sessions ? (
-        <span className="text-xs text-emerald-500/80">
+        <span className="text-[13px] text-diff">
           已還原 {sandbox.restored_sessions} 段對話
         </span>
       ) : null}

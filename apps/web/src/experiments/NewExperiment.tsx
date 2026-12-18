@@ -24,15 +24,15 @@ function Field({ label, hint, children }: {
 }) {
   return (
     <label className="block">
-      <span className="text-[11px] font-medium text-slate-400">{label}</span>
+      <span className="text-xs font-medium text-slate-400">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[10px] text-slate-600">{hint}</span>}
+      {hint && <span className="mt-1 block text-[11px] text-slate-600">{hint}</span>}
     </label>
   )
 }
 
 const inputClass =
-  'mt-1 w-full rounded bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-200 ' +
+  'mt-1 w-full rounded bg-slate-950 px-2 py-1.5 font-mono text-[13px] text-slate-200 ' +
   'ring-1 ring-slate-800 outline-none placeholder:text-slate-600 focus:ring-slate-600'
 
 export function NewExperiment({ onCreated }: { onCreated: (id: string) => void }) {
@@ -78,7 +78,7 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string) => void }
 
   return (
     <div className="space-y-3 border-b border-slate-800 p-3">
-      <h2 className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+      <h2 className="text-sm font-semibold text-ink-100">
         新實驗
       </h2>
 
@@ -116,9 +116,9 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string) => void }
               key={cell}
               type="button"
               onClick={() => toggleCell(cell)}
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] ring-1 transition ${
+              className={`rounded px-1.5 py-0.5 font-mono text-[11px] ring-1 transition ${
                 cells.includes(cell)
-                  ? 'bg-sky-400/15 text-sky-300 ring-sky-400/30'
+                  ? 'bg-accent/10 text-accent ring-accent/30'
                   : 'text-slate-500 ring-slate-800 hover:text-slate-300'
               }`}
             >
@@ -135,7 +135,7 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string) => void }
             className={inputClass.replace('mt-1 ', '')}
           />
           <button type="button" onClick={addTyped}
-                  className="shrink-0 rounded px-2 text-[11px] text-slate-300
+                  className="shrink-0 rounded px-2 text-xs text-slate-300
                              ring-1 ring-slate-700 hover:bg-slate-800">
             加入
           </button>
@@ -157,16 +157,16 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string) => void }
       <button
         onClick={() => create.mutate()}
         disabled={!cells.length || create.isPending}
-        className="w-full rounded bg-sky-500/15 py-1.5 text-xs font-medium
-                   text-sky-300 ring-1 ring-sky-400/30 transition
-                   hover:bg-sky-500/25 disabled:cursor-not-allowed
-                   disabled:opacity-40 disabled:hover:bg-sky-500/15"
+        className="w-full rounded bg-accent/10 py-1.5 text-[13px] font-medium
+                   text-accent ring-1 ring-accent/30 transition
+                   hover:bg-accent/20 disabled:cursor-not-allowed
+                   disabled:opacity-40 disabled:hover:bg-accent/10"
       >
         {create.isPending ? '排程中…' : `跑 ${cells.length} 個 run`}
       </button>
 
       {create.error && (
-        <p className="text-[11px] text-rose-400">{(create.error as Error).message}</p>
+        <p className="text-xs text-poly">{(create.error as Error).message}</p>
       )}
     </div>
   )

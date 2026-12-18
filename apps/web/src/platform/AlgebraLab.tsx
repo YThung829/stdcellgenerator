@@ -44,7 +44,7 @@ const VERDICT: Record<string, [string, string]> = {
 function VerdictBadge({ v }: { v?: string | null }) {
   if (!v) return null
   const [label, cls] = VERDICT[v] ?? [v, 'text-ink-300 border-ink-600']
-  return <span className={`rounded border px-1.5 text-[10.5px] ${cls}`}>{label}</span>
+  return <span className={`rounded border px-1.5 text-xs ${cls}`}>{label}</span>
 }
 
 const TEMPLATE = {
@@ -114,7 +114,7 @@ export function AlgebraLab() {
     <div className="grid h-full min-h-0 auto-rows-[40rem] gap-3 overflow-auto p-3 scroll-thin xl:auto-rows-auto xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)] xl:overflow-hidden">
       {/* ------------------------------------------------ coverage map */}
       <Panel title="覆蓋率地圖" bodyClass="overflow-auto scroll-thin"
-        actions={coverage.data && <span className="text-[11px] text-ink-400">
+        actions={coverage.data && <span className="text-xs text-ink-400">
           代數範圍 {coverage.data.in_scope} 條 · 紙上可組合 {coverage.data.composable} · <span className="text-diff">已證明 {coverage.data.proven}</span>
         </span>}>
         <ErrorLine error={coverage.error} />
@@ -125,7 +125,7 @@ export function AlgebraLab() {
               <div className="bg-m1/50" style={{ width: `${((coverage.data.composable - coverage.data.proven) / coverage.data.in_scope) * 100}%` }} />
               <div className="bg-m2/40" style={{ width: `${((coverage.data.in_scope - coverage.data.composable) / coverage.data.in_scope) * 100}%` }} />
             </div>
-            <p className="mb-2 text-[11px] text-ink-500">點一條規則 → 設為要取代 / 證明的對象。紙上判斷要靠「證明等價」變成實測。</p>
+            <p className="mb-2 text-xs text-ink-500">點一條規則 → 設為要取代 / 證明的對象。紙上判斷要靠「證明等價」變成實測。</p>
             {TIERS.map(([tier, label]) => {
               const rows = coverage.data!.rows.filter((r) => r.tier === tier)
               return (
@@ -137,13 +137,13 @@ export function AlgebraLab() {
                     {rows.map((r) => (
                       <li key={r.coverage_id}>
                         <button onClick={() => pickBuiltin(r)} disabled={!r.builtin_id}
-                          className={`w-full rounded px-2 py-1 text-left hover:bg-ink-850 ${target && target === r.builtin_id ? 'bg-ink-800 ring-1 ring-m1/50' : ''}`}>
+                          className={`w-full rounded px-2 py-1 text-left hover:bg-ink-850 ${target && target === r.builtin_id ? 'bg-ink-800 ring-1 ring-accent/50' : ''}`}>
                           <div className="flex items-center gap-2">
-                            <span className="truncate font-mono text-[11px] text-ink-200">{r.coverage_id}</span>
+                            <span className="truncate font-mono text-xs text-ink-200">{r.coverage_id}</span>
                             <span className="ml-auto shrink-0"><VerdictBadge v={r.proof?.verdict} /></span>
                           </div>
-                          {r.expr && <div className="truncate font-mono text-[10.5px] text-ink-500">{r.expr}</div>}
-                          {r.needs.length > 0 && <div className="text-[10.5px] text-m2">缺 {r.needs.join('、')}</div>}
+                          {r.expr && <div className="truncate font-mono text-xs text-ink-500">{r.expr}</div>}
+                          {r.needs.length > 0 && <div className="text-xs text-m2">缺 {r.needs.join('、')}</div>}
                         </button>
                       </li>
                     ))}
@@ -173,7 +173,7 @@ export function AlgebraLab() {
               : analysis.errors.map((e, i) => <p key={i} className="font-mono text-poly">{e}</p>))}
             {analysis?.missing_primitives.length ? <p className="text-m2">缺少 primitive：{analysis.missing_primitives.join('、')}（存檔時會記進補積木佇列）</p> : null}
             {analysis?.duplicate_of && <p className="text-m0">語意上就是 <span className="font-mono">{analysis.duplicate_of}</span>（canonical form 相同），不會另存一份。</p>}
-            {analysis?.canonical && <p className="break-all font-mono text-[11px] text-ink-400">canonical：{analysis.canonical}</p>}
+            {analysis?.canonical && <p className="break-all font-mono text-xs text-ink-400">canonical：{analysis.canonical}</p>}
             {save.data && <p className="text-ink-300">{save.data.saved ? `已存：${save.data.id}` : save.data.note}</p>}
             <ErrorLine error={save.error} />
           </div>
@@ -190,7 +190,7 @@ export function AlgebraLab() {
               <input className={inputCls} value={cells} onChange={(e) => setCells(e.target.value)} />
             </Field>
           </div>
-          {!inLibrary && specId && <p className="text-[11px] text-ink-500">先存進積木庫才能證明。</p>}
+          {!inLibrary && specId && <p className="text-xs text-ink-500">先存進積木庫才能證明。</p>}
           <ErrorLine error={prove.error ?? job.data?.error} />
           {shownProof?.cells ? (
             <>
@@ -209,7 +209,7 @@ export function AlgebraLab() {
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-[10.5px] text-ink-500">「測不出差異」＝對照組也一樣，這些 cell 分不出有沒有這條規則，要換更難的 cell 再證。objective 相等是必要條件，不是逐條邊相同的證明。</p>
+              <p className="mt-2 text-xs text-ink-500">「測不出差異」＝對照組也一樣，這些 cell 分不出有沒有這條規則，要換更難的 cell 再證。objective 相等是必要條件，不是逐條邊相同的證明。</p>
             </>
           ) : <Empty>選一個積木和要取代的 built-in，按「開始證明」。</Empty>}
         </Panel>
@@ -226,10 +226,10 @@ export function AlgebraLab() {
                 <button onClick={() => load(b)} className={`w-full border-b border-ink-800 px-3 py-2 text-left hover:bg-ink-850 ${b.id === specId ? 'bg-ink-850' : ''}`}>
                   <div className="flex items-center gap-2">
                     <span className="truncate font-mono text-[12px] text-ink-100">{b.id}</span>
-                    {!b.valid && <span className="text-[10.5px] text-poly">無效</span>}
+                    {!b.valid && <span className="text-xs text-poly">無效</span>}
                     <span className="ml-auto"><VerdictBadge v={b.proof?.verdict} /></span>
                   </div>
-                  <div className="mt-0.5 text-[10.5px] text-ink-500">
+                  <div className="mt-0.5 text-xs text-ink-500">
                     {b.origin === 'engine' ? '引擎內建 spec' : `平台 · ${b.author ?? '?'}`} · {b.stage}
                     {b.replaces && <> · 取代 <span className="font-mono">{b.replaces.split('.').pop()}</span></>}
                     {b.proof && <> · {ago(b.proof.created_at)}</>}
@@ -240,7 +240,7 @@ export function AlgebraLab() {
           </ul>
         </Panel>
         <Panel title="補積木佇列" className="min-h-0 flex-[2]" bodyClass="overflow-auto scroll-thin p-3">
-          <p className="mb-2 text-[11px] text-ink-500">組不出來的需求會累積在這裡：擋住幾條 built-in（覆蓋率實驗）＋ agent／人實際要求過幾次。</p>
+          <p className="mb-2 text-xs text-ink-500">組不出來的需求會累積在這裡：擋住幾條 built-in（覆蓋率實驗）＋ agent／人實際要求過幾次。</p>
           <table className="w-full text-[11.5px]">
             <thead className="text-ink-500"><tr><th className="text-left font-normal">primitive</th><th className="text-right font-normal">擋住</th><th className="text-right font-normal">被要求</th></tr></thead>
             <tbody>
@@ -248,7 +248,7 @@ export function AlgebraLab() {
                 <tr key={p.primitive} className="border-t border-ink-800" title={p.blocks_builtins.join('\n')}>
                   <td className="py-1 font-mono">
                     <span className={p.implemented ? 'text-diff' : 'text-m2'}>{p.primitive}</span>
-                    {p.implemented && <span className="ml-1 text-[10px] text-ink-500">已實作</span>}
+                    {p.implemented && <span className="ml-1 text-[11px] text-ink-500">已實作</span>}
                   </td>
                   <td className="text-right font-mono text-ink-300">{p.blocks_builtins.length}</td>
                   <td className="text-right font-mono text-ink-300">{p.requests}</td>

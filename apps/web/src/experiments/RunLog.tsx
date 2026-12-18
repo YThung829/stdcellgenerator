@@ -72,18 +72,18 @@ export function RunLog({ runId }: { runId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 px-3 py-1.5">
-        <span className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+        <span className="text-sm font-semibold text-ink-100">
           Log
         </span>
-        <span className={`text-[10px] ${
-          state === 'live' ? 'text-emerald-400'
-            : state === 'error' ? 'text-rose-400' : 'text-slate-500'}`}>
+        <span className={`text-[11px] ${
+          state === 'live' ? 'text-diff'
+            : state === 'error' ? 'text-poly' : 'text-slate-500'}`}>
           {{ connecting: '連線中…', live: '● 即時', ended: '已結束',
              error: '連線中斷' }[state]}
         </span>
         <a
           href={api.runArtifactUrl(runId, 'log')}
-          className="ml-auto text-[10px] text-slate-500 hover:text-slate-300"
+          className="ml-auto text-[11px] text-slate-500 hover:text-slate-300"
         >
           下載完整 log
         </a>
@@ -91,7 +91,7 @@ export function RunLog({ runId }: { runId: string }) {
       <div
         onScroll={onScroll}
         className="min-h-0 flex-1 overflow-auto bg-slate-950 px-3 py-2
-                   font-mono text-[10px] leading-relaxed text-slate-400"
+                   font-mono text-[11px] leading-relaxed text-slate-400"
       >
         {lines.length === 0 && state !== 'error' && (
           <p className="text-slate-600">還沒有輸出。</p>

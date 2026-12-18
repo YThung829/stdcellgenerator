@@ -91,7 +91,7 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
             title="不用 LLM 的基準策略：依預測器排序嘗試">腳本策略</Btn>
         </div>
         <ErrorLine error={create.error ?? agent.error} />
-        <div className="flex items-center gap-1.5 border-t border-ink-800 pt-2 text-[11px] text-ink-400">
+        <div className="flex items-center gap-1.5 border-t border-ink-800 pt-2 text-xs text-ink-400">
           <span className={`h-1.5 w-1.5 rounded-full ${ping.data?.reachable ? 'bg-diff' : ping.isLoading ? 'bg-ink-500' : 'bg-poly'}`} />
           {ping.data?.reachable
             ? <>Ollama 可連線 · {ping.data.model}{ping.data.model_available ? '' : '（模型未安裝）'}</>
@@ -104,13 +104,13 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
             {open.data.episodes.map((e) => (
               <li key={e.id}>
                 <button onClick={() => onOpen(e.id)}
-                  className={`w-full px-3 py-2 text-left text-xs hover:bg-ink-850 ${current === e.id ? 'bg-ink-850' : ''}`}>
+                  className={`w-full px-3 py-2 text-left text-[13px] hover:bg-ink-850 ${current === e.id ? 'bg-ink-850' : ''}`}>
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-ink-100">{e.initial_config.cell}</span>
                     <OperatorBadge op={e.operator} />
-                    <span className="ml-auto text-[10.5px] text-ink-500">{ago(e.created_at)}</span>
+                    <span className="ml-auto text-xs text-ink-500">{ago(e.created_at)}</span>
                   </div>
-                  <div className="truncate text-[11px] text-ink-400">{e.task || e.id}</div>
+                  <div className="truncate text-xs text-ink-400">{e.task || e.id}</div>
                 </button>
               </li>
             ))}
@@ -171,14 +171,14 @@ function EpisodeView({ id }: { id: string }) {
       <div className="flex min-h-0 flex-col gap-3">
         <Panel bodyClass="p-3 space-y-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 className="text-xl font-semibold text-ink-100">{data?.initial_config.cell ?? '…'}</h1>
+            <h1 className="font-serif text-2xl font-medium text-ink-100">{data?.initial_config.cell ?? '…'}</h1>
             {data && <EpisodeStatus status={data.status} />}
             {data && <OperatorBadge op={data.operator} />}
-            <span className="font-mono text-[11px] text-ink-500">{id}</span>
-            {data?.confidential && <span className="text-[11px] text-m0">機密設計</span>}
-            <span className="ml-auto text-xs text-ink-400">
-              {data?.progress ? <span className="text-m1">{data.progress}…</span>
-                : run ? <span className="text-m1">agent 執行中 · 第 {run.steps} 輪</span> : null}
+            <span className="font-mono text-xs text-ink-500">{id}</span>
+            {data?.confidential && <span className="text-xs text-m0">機密設計</span>}
+            <span className="ml-auto text-[13px] text-ink-400">
+              {data?.progress ? <span className="text-accent">{data.progress}…</span>
+                : run ? <span className="text-accent">agent 執行中 · 第 {run.steps} 輪</span> : null}
             </span>
           </div>
           {data?.task && <p className="text-[13px] text-ink-300">{data.task}</p>}
@@ -209,7 +209,7 @@ function EpisodeView({ id }: { id: string }) {
             {tab === 'brain' && <BrainTab id={id} stamp={`${events.length}-${events.filter((e) => e.result).length}`} />}
             {tab === 'chat' && <ChatTab messages={data?.messages ?? []} />}
             {tab === 'model' && (
-              <pre className="whitespace-pre-wrap font-mono text-[11px] text-ink-300">
+              <pre className="whitespace-pre-wrap font-mono text-xs text-ink-300">
                 {st ? `${st.summary}\n\n${JSON.stringify(st.config, null, 2)}` : '…'}
               </pre>
             )}
@@ -237,10 +237,10 @@ function EpisodeView({ id }: { id: string }) {
             <>
               <ActionForm actions={meta.data.actions} busy={act.isPending} disabled={!!run}
                 onRun={(name, params) => act.mutate({ name, params })} />
-              {run && <p className="mt-2 text-[11px] text-ink-500">agent 執行中時暫停手動操作；要接手請先停止 agent。</p>}
+              {run && <p className="mt-2 text-xs text-ink-500">agent 執行中時暫停手動操作；要接手請先停止 agent。</p>}
               <ErrorLine error={act.error} />
             </>
-          ) : <p className="text-xs text-ink-400">這個 episode 已結束（{data?.status}）。{data?.hindsight_goal && <>結果：{data.hindsight_goal}</>}</p>}
+          ) : <p className="text-[13px] text-ink-400">這個 episode 已結束（{data?.status}）。{data?.hindsight_goal && <>結果：{data.hindsight_goal}</>}</p>}
         </Panel>
         <Panel title={`步驟（${events.length}）`} className="flex-1" bodyClass="overflow-auto scroll-thin">
           <Timeline events={events} selected={selected?.id} onSelect={setSelected}
@@ -258,12 +258,12 @@ function BrainTab({ id, stamp }: { id: string; stamp: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
       <div>
-        <h3 className="mb-1.5 text-xs font-semibold text-ink-300">地端 agent 這一輪會讀到的內容</h3>
-        <pre className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-ink-300">{brief.data ?? '…'}</pre>
+        <h3 className="mb-1.5 text-[13px] font-semibold text-ink-300">地端 agent 這一輪會讀到的內容</h3>
+        <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink-300">{brief.data ?? '…'}</pre>
       </div>
       <div>
-        <h3 className="mb-1.5 text-xs font-semibold text-ink-300">隱式大腦：候選動作排序</h3>
-        <table className="w-full text-[11px]">
+        <h3 className="mb-1.5 text-[13px] font-semibold text-ink-300">隱式大腦：候選動作排序</h3>
+        <table className="w-full text-xs">
           <thead className="text-ink-500"><tr><th className="pb-1 text-left font-normal">動作</th><th className="text-right font-normal">預期 Δ</th><th className="text-right font-normal">P(可行)</th></tr></thead>
           <tbody>
             {rows.map((r, i) => (
@@ -276,7 +276,7 @@ function BrainTab({ id, stamp }: { id: string; stamp: string }) {
             ))}
           </tbody>
         </table>
-        <p className="mt-2 text-[10.5px] text-ink-500">資料不足時顯示「?」；來源欄位會說明是模型還是經驗平均。到「訓練與評估」訓練預測器。</p>
+        <p className="mt-2 text-xs text-ink-500">資料不足時顯示「?」；來源欄位會說明是模型還是經驗平均。到「訓練與評估」訓練預測器。</p>
       </div>
     </div>
   )
@@ -287,14 +287,14 @@ function ChatTab({ messages }: { messages: { seq: number; role: string; content:
   return (
     <ol className="space-y-2">
       {messages.filter((mm) => mm.role !== 'system').map((mm) => (
-        <li key={mm.seq} className="text-xs">
-          <span className={`mr-2 text-[10.5px] ${mm.role === 'assistant' ? 'text-m1' : mm.role === 'tool' ? 'text-ink-500' : 'text-m0'}`}>
+        <li key={mm.seq} className="text-[13px]">
+          <span className={`mr-2 text-xs ${mm.role === 'assistant' ? 'text-accent' : mm.role === 'tool' ? 'text-ink-500' : 'text-m0'}`}>
             {mm.role === 'assistant' ? 'agent' : mm.role === 'tool' ? `tool · ${mm.name}` : mm.role}
           </span>
-          {mm.content && <span className={`whitespace-pre-wrap ${mm.role === 'tool' ? 'font-mono text-[10.5px] text-ink-500' : 'text-ink-200'}`}>
+          {mm.content && <span className={`whitespace-pre-wrap ${mm.role === 'tool' ? 'font-mono text-xs text-ink-500' : 'text-ink-200'}`}>
             {mm.role === 'tool' ? mm.content.slice(0, 400) : mm.content}</span>}
           {mm.tool_calls?.map((c: any, i: number) => (
-            <div key={i} className="mt-0.5 font-mono text-[11px] text-m1">→ {c.function.name}({c.function.arguments})</div>
+            <div key={i} className="mt-0.5 font-mono text-xs text-ink-400">→ {c.function.name}({c.function.arguments})</div>
           ))}
         </li>
       ))}

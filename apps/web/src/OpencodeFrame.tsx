@@ -19,7 +19,7 @@ function Placeholder({ title, detail }: { title: string; detail: string }) {
     <div className="flex h-full flex-col items-center justify-center gap-2
                     bg-slate-950 text-center">
       <p className="text-sm font-medium text-slate-300">{title}</p>
-      <p className="max-w-md text-xs leading-relaxed text-slate-500">{detail}</p>
+      <p className="max-w-md text-[13px] leading-relaxed text-slate-500">{detail}</p>
     </div>
   )
 }

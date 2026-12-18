@@ -19,7 +19,7 @@ function Section({ title, action, children }: {
   return (
     <section className="border-b border-slate-800 px-3 py-3">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+        <h2 className="text-sm font-semibold text-ink-100">
           {title}
         </h2>
         {action}
@@ -33,7 +33,7 @@ function Action({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonEle
   return (
     <button
       {...props}
-      className="rounded px-2 py-0.5 text-[11px] font-medium text-slate-300
+      className="rounded px-2 py-0.5 text-xs font-medium text-slate-300
                  ring-1 ring-slate-700 transition hover:bg-slate-800
                  hover:text-slate-100 disabled:cursor-not-allowed
                  disabled:opacity-35 disabled:hover:bg-transparent"
@@ -48,17 +48,17 @@ function PluginRow({ plugin }: { plugin: Plugin }) {
   return (
     <li className="rounded-md px-2 py-1.5 ring-1 ring-slate-800">
       <div className="flex items-baseline gap-2">
-        <span className="truncate font-mono text-xs text-slate-200">{name}</span>
+        <span className="truncate font-mono text-[13px] text-slate-200">{name}</span>
         {!plugin.enabled && !plugin.error && (
-          <span className="shrink-0 text-[10px] text-slate-500">已停用</span>
+          <span className="shrink-0 text-[11px] text-slate-500">已停用</span>
         )}
       </div>
 
       {plugin.error ? (
-        <p className="mt-1 text-[11px] text-rose-400">{plugin.error}</p>
+        <p className="mt-1 text-xs text-poly">{plugin.error}</p>
       ) : (
         <>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">
               {plugin.stage}
             </span>
@@ -71,7 +71,7 @@ function PluginRow({ plugin }: { plugin: Plugin }) {
           {Object.keys(plugin.params).length > 0 && (
             // The manifest's values, not the decorator's defaults -- those are
             // what the engine will actually use.
-            <p className="mt-1 font-mono text-[10px] text-slate-500">
+            <p className="mt-1 font-mono text-[11px] text-slate-500">
               {Object.entries(plugin.params)
                 .map(([k, v]) => `${k}=${String(v)}`)
                 .join('  ')}
@@ -99,31 +99,31 @@ function SmokePanel({ result, pending, onRun, disabled }: {
       }
     >
       {!result ? (
-        <p className="text-[11px] leading-relaxed text-slate-500">
+        <p className="text-xs leading-relaxed text-slate-500">
           用目前的 plugin 解一顆 INV_X1,確認引擎還解得動、objective 是多少。
         </p>
       ) : (
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
             <span
-              className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+              className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
                 result.ok
-                  ? 'bg-emerald-400/15 text-emerald-300'
-                  : 'bg-rose-400/15 text-rose-300'
+                  ? 'bg-diff/10 text-diff'
+                  : 'bg-poly/10 text-poly'
               }`}
             >
               {result.status || 'ERROR'}
             </span>
-            <span className="font-mono text-[11px] text-slate-400">{result.cell}</span>
+            <span className="font-mono text-xs text-slate-400">{result.cell}</span>
             {result.elapsed !== null && (
-              <span className="ml-auto font-mono text-[11px] text-slate-500">
+              <span className="ml-auto font-mono text-xs text-slate-500">
                 {result.elapsed.toFixed(2)}s
               </span>
             )}
           </div>
           {/* Objective only; two runs of the same model can produce different
               layouts at identical cost, so geometry is not comparable. */}
-          <p className="font-mono text-[11px] text-slate-400">
+          <p className="font-mono text-xs text-slate-400">
             objective:{' '}
             <span className="text-slate-200">
               {result.objective === null ? '—' : result.objective}
@@ -131,7 +131,7 @@ function SmokePanel({ result, pending, onRun, disabled }: {
           </p>
           {!result.ok && result.log_tail && (
             <pre className="max-h-32 overflow-auto rounded bg-slate-950 p-2
-                            font-mono text-[10px] leading-relaxed text-slate-500">
+                            font-mono text-[11px] leading-relaxed text-slate-500">
               {result.log_tail.split('\n').slice(-8).join('\n')}
             </pre>
           )}
@@ -188,7 +188,7 @@ export function Sidebar({ ready, lastSmoke }: {
                       border-slate-800 bg-slate-900">
       <Section title={`Plugins (${list.length})`}>
         {list.length === 0 ? (
-          <p className="text-[11px] leading-relaxed text-slate-500">
+          <p className="text-xs leading-relaxed text-slate-500">
             還沒有 constraint plugin。在左邊用自然語言請 opencode 寫一條,
             它會照 <code className="text-slate-400">AGENTS.md</code> 的介面產生檔案。
           </p>
@@ -209,7 +209,7 @@ export function Sidebar({ ready, lastSmoke }: {
       />
 
       <Section title="匯出">
-        <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
+        <p className="mb-2 text-xs leading-relaxed text-slate-500">
           沙盒是可拋棄的工作副本。匯出是把成果帶出去的唯一路徑。
         </p>
         <div className="flex gap-1.5">
@@ -218,7 +218,7 @@ export function Sidebar({ ready, lastSmoke }: {
             onChange={(e) => setName(e.target.value)}
             placeholder="artifact 名稱"
             className="min-w-0 flex-1 rounded bg-slate-950 px-2 py-1 font-mono
-                       text-[11px] text-slate-200 ring-1 ring-slate-800
+                       text-xs text-slate-200 ring-1 ring-slate-800
                        outline-none placeholder:text-slate-600
                        focus:ring-slate-600"
           />
@@ -230,7 +230,7 @@ export function Sidebar({ ready, lastSmoke }: {
           </Action>
         </div>
         {exportArtifact.error && (
-          <p className="mt-1.5 text-[11px] text-rose-400">
+          <p className="mt-1.5 text-xs text-poly">
             {(exportArtifact.error as Error).message}
           </p>
         )}
@@ -238,9 +238,9 @@ export function Sidebar({ ready, lastSmoke }: {
         {(artifacts.data?.length ?? 0) > 0 && (
           <ul className="mt-2.5 space-y-1">
             {artifacts.data!.slice(0, 6).map((a) => (
-              <li key={a._id} className="flex items-baseline gap-2 text-[11px]">
+              <li key={a._id} className="flex items-baseline gap-2 text-xs">
                 <span className="truncate text-slate-300">{a.name}</span>
-                <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-600">
+                <span className="ml-auto shrink-0 font-mono text-[11px] text-slate-600">
                   {a.plugin_count} plugin
                   {a.patch_bytes > 0 && ` · ${a.patch_bytes}B patch`}
                 </span>

@@ -103,7 +103,7 @@ export function ActionForm({ actions, onRun, busy, disabled }: {
           </Field>
         )
       })}
-      {err && <p className="text-xs text-poly">{err}</p>}
+      {err && <p className="text-[13px] text-poly">{err}</p>}
       <Btn tone="primary" onClick={submit} disabled={busy || disabled}>
         {busy ? '執行中…' : action.solves ? `執行並求解` : '套用'}
       </Btn>

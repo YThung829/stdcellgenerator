@@ -1,0 +1,280 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1444" viewBox="0 0 1800 1444">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b857a"/></marker>
+  <marker id="arra" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c6613f"/></marker>
+</defs>
+<rect width="1800" height="1444" fill="#f5f3ee"/>
+<text x="40" y="54" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="30" font-weight="600" fill="#1f1e1c"><tspan fill="#c6613f">✻</tspan> CellGenerator Studio：Agent-native P&amp;R 平台架構</text>
+<text x="40" y="82" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="14" fill="#6c675e">分支 claude/agent-native-platform · 2026-12-18 · 每個模組標出完成度與待辦。百分比是對「這個模組要交付什麼」的判斷，不是程式行數。</text>
+<rect x="1330" y="40" width="14" height="7" rx="3.5" fill="#3f8758"/>
+<text x="1350" y="48" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">≥85% 完成</text>
+<rect x="1442" y="40" width="14" height="7" rx="3.5" fill="#b27716"/>
+<text x="1462" y="48" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">60–84% 可用，待補</text>
+<rect x="1554" y="40" width="14" height="7" rx="3.5" fill="#c6613f"/>
+<text x="1574" y="48" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">35–59% 骨架</text>
+<rect x="1666" y="40" width="14" height="7" rx="3.5" fill="#c2463a"/>
+<text x="1686" y="48" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">&lt;35% 起步</text>
+<text x="440" y="130" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#6c675e">操作者：都只能用同一組 action，每一步都進資料庫</text>
+<rect x="440.0" y="140" width="315.0" height="40" rx="20" fill="#efe9df" stroke="#e2ddd3"/>
+<text x="597.5" y="165" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13.5" fill="#1f1e1c">人（Web UI）</text>
+<line x1="597.5" y1="180" x2="597.5" y2="218" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="775.0" y="140" width="315.0" height="40" rx="20" fill="#efe9df" stroke="#e2ddd3"/>
+<text x="932.5" y="165" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13.5" fill="#1f1e1c">雲端老師（MCP · cloud_model）</text>
+<line x1="932.5" y1="180" x2="932.5" y2="218" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="1110.0" y="140" width="315.0" height="40" rx="20" fill="#efe9df" stroke="#e2ddd3"/>
+<text x="1267.5" y="165" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13.5" fill="#1f1e1c">地端 agent（Ollama qwen3:8b）</text>
+<line x1="1267.5" y1="180" x2="1267.5" y2="218" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="1445.0" y="140" width="315.0" height="40" rx="20" fill="#efe9df" stroke="#e2ddd3"/>
+<text x="1602.5" y="165" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13.5" fill="#1f1e1c">自動探索（auto_explore）</text>
+<line x1="1602.5" y1="180" x2="1602.5" y2="218" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<text x="440" y="232" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#6c675e">入口</text>
+<rect x="440.0" y="242" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="456.0" y="270" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">Web 前端</text>
+<text x="456.0" y="288" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">apps/web (Vite · React 19 · Tailwind 4)</text>
+<rect x="456.0" y="300" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="456.0" y="300" width="162.3" height="7" rx="3.5" fill="#3f8758"/>
+<text x="739.0" y="308" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#3f8758" font-weight="600">85% · 完成</text>
+<text x="456.0" y="332" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="456.0" y="349" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 6 個分頁、淺色／深色、窄螢幕堆疊</text>
+<text x="456.0" y="366" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 網址記住分頁與 episode</text>
+<text x="456.0" y="383" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="456.0" y="400" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 768 寬時頂端分頁需橫向捲動</text>
+<text x="456.0" y="417" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 沒有前端 e2e 測試</text>
+<rect x="775.0" y="242" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="791.0" y="270" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">MCP server</text>
+<text x="791.0" y="288" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/mcp_server.py</text>
+<rect x="791.0" y="300" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="791.0" y="300" width="152.8" height="7" rx="3.5" fill="#b27716"/>
+<text x="1074.0" y="308" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">80% · 可用，待補</text>
+<text x="791.0" y="332" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="791.0" y="349" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 6 個工具，身分固定 cloud_model</text>
+<text x="791.0" y="366" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 機密 episode／netlist 一律拒絕</text>
+<text x="791.0" y="383" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="791.0" y="400" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 還沒用真的雲端模型跑過老師軌跡</text>
+<text x="791.0" y="417" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> SFT 資料集因此仍是 0 筆</text>
+<rect x="1110.0" y="242" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1126.0" y="270" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">地端 agent</text>
+<text x="1126.0" y="288" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/agent.py</text>
+<rect x="1126.0" y="300" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1126.0" y="300" width="143.2" height="7" rx="3.5" fill="#b27716"/>
+<text x="1409.0" y="308" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">75% · 可用，待補</text>
+<text x="1126.0" y="332" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1126.0" y="349" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> tool loop、原生 /api/chat、16k context</text>
+<text x="1126.0" y="366" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 4 種變體：scripted／pure／explicit／both</text>
+<text x="1126.0" y="383" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1126.0" y="400" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 只在簡單 cell 上評估過</text>
+<text x="1126.0" y="417" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 工具表約 3.5k token，可再壓縮</text>
+<text x="1126.0" y="434" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 大 cell 的步數與時限策略</text>
+<rect x="1445.0" y="242" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1461.0" y="270" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">自動探索</text>
+<text x="1461.0" y="288" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/explore.py</text>
+<rect x="1461.0" y="300" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1461.0" y="300" width="133.7" height="7" rx="3.5" fill="#b27716"/>
+<text x="1744.0" y="308" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">70% · 可用，待補</text>
+<text x="1461.0" y="332" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1461.0" y="349" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 擾動時限、dummy、成本權重，高 ε</text>
+<text x="1461.0" y="366" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 已產生 20 個冷啟動 episode</text>
+<text x="1461.0" y="383" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1461.0" y="400" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 只擾動參數，不產生新 cell</text>
+<text x="1461.0" y="417" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 沒依預測器不確定度挑任務</text>
+<line x1="597.5" y1="463" x2="597.5" y2="507" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="932.5" y1="463" x2="932.5" y2="507" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1267.5" y1="463" x2="1267.5" y2="507" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1602.5" y1="463" x2="1602.5" y2="507" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="440" y="509" width="1320" height="174" rx="12" fill="#fbf3ee" stroke="#c6613f" stroke-opacity="0.45"/>
+<text x="458" y="539" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="19" font-weight="600" fill="#1f1e1c">Action API（唯一入口）</text>
+<text x="458" y="559" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" fill="#8b857a">cellgen_platform/actions.py · service.py · router.py  →  /api/platform/*</text>
+<text x="1742" y="539" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13" font-weight="600" fill="#3f8758">90% · 完成</text>
+<text x="458" y="581" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#c6613f">設定</text>
+<text x="548" y="581" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" fill="#1f1e1c">load_cell</text>
+<text x="458" y="601" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#c6613f">求解</text>
+<text x="548" y="601" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" fill="#1f1e1c">solve_full · solve_placement_only · route_with_placement · resolve_window</text>
+<text x="458" y="621" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#c6613f">調模型</text>
+<text x="548" y="621" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" fill="#1f1e1c">set_hint · fix / unfix_instances · enable_mirror · enable_dummy_slots · set_objective_weights · set_solver_option</text>
+<text x="458" y="641" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#c6613f">規則與積木</text>
+<text x="548" y="641" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" fill="#1f1e1c">relax / restore_rule · add / remove_block · compose_block</text>
+<text x="458" y="661" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#c6613f">查詢</text>
+<text x="548" y="661" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11.5" fill="#1f1e1c">query_state · query_knowledge · run_verifier · predict_effects　　結束：finish</text>
+<text x="1742" y="559" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">22 個 action · Pydantic schema 即 tool schema</text>
+<text x="1742" y="667" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 待辦：rip_up_nets（局部重繞）　<tspan fill="#c6613f">○</tspan> resolve_window 只在擺放層級放開</text>
+<line x1="597.5" y1="683" x2="597.5" y2="727" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="932.5" y1="683" x2="932.5" y2="727" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1267.5" y1="683" x2="1267.5" y2="727" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1602.5" y1="683" x2="1602.5" y2="727" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<text x="440" y="719" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#6c675e">求解與評分：ModelConfig（設定檔）→ 子程序求解 → 獨立驗證 → 參考成本計分</text>
+<rect x="440.0" y="729" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="456.0" y="757" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">Solver Runner</text>
+<text x="456.0" y="775" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/runner.py</text>
+<rect x="456.0" y="787" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="456.0" y="787" width="162.3" height="7" rx="3.5" fill="#3f8758"/>
+<text x="739.0" y="795" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#3f8758" font-weight="600">85% · 完成</text>
+<text x="456.0" y="819" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="456.0" y="836" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 背景執行緒、時限、固定 seed</text>
+<text x="456.0" y="853" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> Windows 用 taskkill /T 取消</text>
+<text x="456.0" y="870" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="456.0" y="887" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 同時求解上限 2（設定可調）</text>
+<text x="456.0" y="904" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 批次實驗走 Celery，需要 Redis</text>
+<rect x="775.0" y="729" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="791.0" y="757" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">CP-SAT 引擎</text>
+<text x="791.0" y="775" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">engine/ (SMTCellUCSD 2.0)</text>
+<rect x="791.0" y="787" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="791.0" y="787" width="162.3" height="7" rx="3.5" fill="#3f8758"/>
+<text x="1074.0" y="795" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#3f8758" font-weight="600">85% · 完成</text>
+<text x="791.0" y="819" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="791.0" y="836" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> FinFET／CFET／QFET 都讀成本權重</text>
+<text x="791.0" y="853" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> placement-only 真的只擺，且合法</text>
+<text x="791.0" y="870" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="791.0" y="887" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 沒有 GDS 輸出</text>
+<text x="791.0" y="904" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> DFFHQN 等大 cell 60 s 仍 UNKNOWN</text>
+<text x="791.0" y="921" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> test_mcp 一個既有失敗</text>
+<rect x="1110.0" y="729" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1126.0" y="757" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">獨立驗證器</text>
+<text x="1126.0" y="775" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/verifier.py</text>
+<rect x="1126.0" y="787" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1126.0" y="787" width="114.6" height="7" rx="3.5" fill="#b27716"/>
+<text x="1409.0" y="795" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">60% · 可用，待補</text>
+<text x="1126.0" y="819" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1126.0" y="836" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> solver 狀態、rules_intact</text>
+<text x="1126.0" y="853" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 結構：開路、短路、越界、層數</text>
+<text x="1126.0" y="870" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1126.0" y="887" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> DRC 要等 GDS 輸出＋製程 deck</text>
+<text x="1126.0" y="904" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> LVS（Netgen）未接</text>
+<rect x="1445.0" y="729" width="315.0" height="221" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1461.0" y="757" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">Score（旋鈕改不動）</text>
+<text x="1461.0" y="775" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">cellgen_platform/score.py</text>
+<rect x="1461.0" y="787" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1461.0" y="787" width="171.9" height="7" rx="3.5" fill="#3f8758"/>
+<text x="1744.0" y="795" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#3f8758" font-weight="600">90% · 完成</text>
+<text x="1461.0" y="819" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1461.0" y="836" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 同一版面用參考成本重新計價</text>
+<text x="1461.0" y="853" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 最佳分數、評估、獎勵都用它</text>
+<text x="1461.0" y="870" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1461.0" y="887" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> CFET 改 via 成本時記為空值</text>
+<line x1="597.5" y1="950" x2="597.5" y2="994" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="932.5" y1="950" x2="932.5" y2="994" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1267.5" y1="950" x2="1267.5" y2="994" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1602.5" y1="950" x2="1602.5" y2="994" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="440" y="996" width="1320" height="104" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="458" y="1026" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="19" font-weight="600" fill="#1f1e1c">Episode 資料庫（資料收集器）</text>
+<text x="458" y="1046" font-family="'IBM Plex Mono', Consolas, monospace" font-size="11" fill="#8b857a">data/platform/episodes.sqlite (SQLite WAL) · Parquet → DuckDB</text>
+<text x="1742" y="1026" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="13" font-weight="600" fill="#3f8758">90% · 完成</text>
+<rect x="458.0" y="1058" width="248.8" height="26" rx="6" fill="#efe9df"/>
+<text x="582.4" y="1075" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">原始層 episodes</text>
+<rect x="716.8" y="1058" width="248.8" height="26" rx="6" fill="#efe9df"/>
+<text x="841.1999999999999" y="1075" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">事件層 events（append-only）</text>
+<rect x="975.6" y="1058" width="248.8" height="26" rx="6" fill="#efe9df"/>
+<text x="1100.0" y="1075" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">結果層 results（score · verifier · .res）</text>
+<rect x="1234.4" y="1058" width="248.8" height="26" rx="6" fill="#efe9df"/>
+<text x="1358.8000000000002" y="1075" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">特徵層 features</text>
+<rect x="1493.2" y="1058" width="248.8" height="26" rx="6" fill="#efe9df"/>
+<text x="1617.6000000000001" y="1075" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">對話層 messages（OpenAI 格式）</text>
+<text x="1742" y="1046" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#6c675e">現有 40 episodes · 146 次求解 · 204 則對話　待辦：重播只比指標（引擎幾何不可重現）、無遷移／備份工具</text>
+<line x1="597.5" y1="1100" x2="597.5" y2="1144" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="932.5" y1="1100" x2="932.5" y2="1144" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1267.5" y1="1100" x2="1267.5" y2="1144" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="1602.5" y1="1100" x2="1602.5" y2="1144" stroke="#8b857a" stroke-width="1.4" marker-end="url(#arr)"/>
+<text x="440" y="1136" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#6c675e">四個支柱的後三個：兩個大腦與 RL 迴圈，加上判斷有沒有進步的評估</text>
+<rect x="440.0" y="1146" width="315.0" height="238" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="456.0" y="1174" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">顯式大腦</text>
+<text x="456.0" y="1192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">knowledge.py · blocks.py · wiki/</text>
+<rect x="456.0" y="1204" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="456.0" y="1204" width="143.2" height="7" rx="3.5" fill="#b27716"/>
+<text x="739.0" y="1212" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">75% · 可用，待補</text>
+<text x="456.0" y="1236" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="456.0" y="1253" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 規則頁、playbook（ACE delta）、wiki</text>
+<text x="456.0" y="1270" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 案例庫、FTS5 檢索、lint、反思</text>
+<text x="456.0" y="1287" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 測試集不進知識</text>
+<text x="456.0" y="1304" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="456.0" y="1321" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 31 條策略全是候選，0 條已驗證</text>
+<text x="456.0" y="1338" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> LLM reflector 預設關、未評估</text>
+<text x="456.0" y="1355" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 案例只用 numpy 餘弦相似度</text>
+<rect x="775.0" y="1146" width="315.0" height="238" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="791.0" y="1174" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">隱式大腦</text>
+<text x="791.0" y="1192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">predictor.py · datasets.py</text>
+<rect x="791.0" y="1204" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="791.0" y="1204" width="105.0" height="7" rx="3.5" fill="#c6613f"/>
+<text x="1074.0" y="1212" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#c6613f" font-weight="600">55% · 骨架</text>
+<text x="791.0" y="1236" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="791.0" y="1253" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 預測器 v1（60 樣本，HistGB）</text>
+<text x="791.0" y="1270" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> SFT／DPO／AGL／Parquet 匯出器</text>
+<text x="791.0" y="1287" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="791.0" y="1304" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 樣本多為首步就 OPTIMAL，太單調</text>
+<text x="791.0" y="1321" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 排序正確率還算不出來</text>
+<text x="791.0" y="1338" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> SFT 0 筆、DPO 0 筆</text>
+<rect x="1110.0" y="1146" width="315.0" height="238" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1126.0" y="1174" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">RL 迴圈</text>
+<text x="1126.0" y="1192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">rl/agl_agent.py</text>
+<rect x="1126.0" y="1204" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1126.0" y="1204" width="76.4" height="7" rx="3.5" fill="#c6613f"/>
+<text x="1409.0" y="1212" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#c6613f" font-weight="600">40% · 骨架</text>
+<text x="1126.0" y="1236" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1126.0" y="1253" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> Context 層：每個 episode 增量更新</text>
+<text x="1126.0" y="1270" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 推薦層：預測器排序＋ε 探索</text>
+<text x="1126.0" y="1287" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 權重層：AGL adapter、任務匯出</text>
+<text x="1126.0" y="1304" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1126.0" y="1321" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> AGL 沒在 Linux＋GPU 實跑過</text>
+<text x="1126.0" y="1338" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> report_reward 格式待對照版本</text>
+<text x="1126.0" y="1355" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> SFT／DPO 微調流程未實跑</text>
+<rect x="1445.0" y="1146" width="315.0" height="238" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="1461.0" y="1174" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">評估</text>
+<text x="1461.0" y="1192" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">router.py /eval · data/platform/eval_set.json</text>
+<rect x="1461.0" y="1204" width="191.0" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="1461.0" y="1204" width="124.2" height="7" rx="3.5" fill="#b27716"/>
+<text x="1744.0" y="1212" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">65% · 可用，待補</text>
+<text x="1461.0" y="1236" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="1461.0" y="1253" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 固定測試集、4 變體、歷史紀錄</text>
+<text x="1461.0" y="1270" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 作廢的評估會標出</text>
+<text x="1461.0" y="1287" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="1461.0" y="1304" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 5 顆測試 cell 太簡單，分不出高下</text>
+<text x="1461.0" y="1321" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 換 LHQ／DFFHQN 等大 cell、加長時限</text>
+<text x="1461.0" y="1338" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 主指標改「首個驗證版圖的求解秒數」</text>
+<path d="M 1760 1265.0 H 1782 V 230 H 1385.0 V 240" fill="none" stroke="#c6613f" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arra)"/>
+<text transform="translate(1776,783.5) rotate(-90)" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#c6613f">回饋：playbook／案例進 context，預測器排序動作，微調後換權重</text>
+<text x="40" y="232" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#6c675e">兩個工作區</text>
+<rect x="40" y="242" width="370" height="323" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="56" y="270" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">開發區</text>
+<text x="56" y="288" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">services/api · apps/web</text>
+<rect x="56" y="300" width="246" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="56" y="300" width="184.5" height="7" rx="3.5" fill="#b27716"/>
+<text x="394" y="308" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">75% · 可用，待補</text>
+<text x="56" y="332" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="56" y="349" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 沙盒：opencode 寫 Python 積木</text>
+<text x="56" y="366" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> smoke、匯出 artifact、快照還原</text>
+<text x="56" y="383" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 積木代數：編輯、驗證、同義偵測</text>
+<text x="56" y="400" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 證明等價（三次求解）</text>
+<text x="56" y="417" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="56" y="434" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 本機沒裝 opencode，沙盒起不來</text>
+<text x="56" y="451" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 50 條 built-in：20 條可組合、</text>
+<text x="56" y="468" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan>   目前資料 0 條已證明</text>
+<text x="56" y="485" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 補 primitive：segment_end、</text>
+<text x="56" y="502" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan>   run_length、lex_leq、</text>
+<text x="56" y="519" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan>   entry_point、sliding_window</text>
+<text x="56" y="536" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 證過的補引擎內逐邊測試</text>
+<rect x="40" y="589" width="370" height="238" rx="12" fill="#fdfcfa" stroke="#e2ddd3"/>
+<text x="56" y="617" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">實驗區</text>
+<text x="56" y="635" font-family="'IBM Plex Mono', Consolas, monospace" font-size="10.5" fill="#8b857a">services/worker · lab</text>
+<rect x="56" y="647" width="246" height="7" rx="3.5" fill="#ebe7df"/>
+<rect x="56" y="647" width="196.8" height="7" rx="3.5" fill="#b27716"/>
+<text x="394" y="655" text-anchor="end" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12.5" fill="#b27716" font-weight="600">80% · 可用，待補</text>
+<text x="56" y="679" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">已完成</text>
+<text x="56" y="696" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 批次實驗：artifact × cells</text>
+<text x="56" y="713" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> 繞線參數掃描（固定擺放）</text>
+<text x="56" y="730" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#3f8758">✓</tspan> SPICE／CDL → Layout，可標機密</text>
+<text x="56" y="747" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="11.5" font-weight="600" fill="#6c675e">待辦</text>
+<text x="56" y="764" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 批次實驗需要 Redis（本機沒有）</text>
+<text x="56" y="781" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 掃描只能掃成本與白名單旗標</text>
+<text x="56" y="798" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> rip_up_nets（局部重繞）未做</text>
+<path d="M 410 282 H 428" stroke="#8b857a" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+<path d="M 410 629 H 428 " stroke="#8b857a" stroke-width="1.4" fill="none" marker-end="url(#arr)"/>
+<rect x="40" y="857" width="370" height="202" rx="12" fill="#fbf3ee" stroke="#c6613f" stroke-opacity="0.35"/>
+<text x="56" y="885" font-family="'Source Serif 4', Georgia, 'Noto Sans TC', 'Microsoft JhengHei UI', serif" font-size="17" font-weight="600" fill="#1f1e1c">跨模組待辦</text>
+<text x="56" y="909" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> git 歷史裡有一份誤加的</text>
+<text x="56" y="926" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">　 data/platform-before-plac</text>
+<text x="56" y="943" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">　 ementfix/episodes.sqlite（</text>
+<text x="56" y="960" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">　 2.3 MB），是否改寫歷史待決定</text>
+<text x="56" y="985" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> 下一版評估：換成 60 秒內證不到最佳解的大</text>
+<text x="56" y="1002" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">　 cell，才看得出大腦有沒有用</text>
+<text x="56" y="1027" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c"><tspan fill="#c6613f">○</tspan> GDS 輸出 → KLayout DRC →</text>
+<text x="56" y="1044" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#1f1e1c">　 Netgen LVS，驗證器才算完整</text>
+<text x="40" y="1420" font-family="'Segoe UI', 'Noto Sans TC', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif" font-size="12" fill="#8b857a">使用方式見 docs/user-guide.md；設計理由見 docs/platform-system-analysis.md。數字取自 2026-12-18 的 data/platform。</text>
+</svg>

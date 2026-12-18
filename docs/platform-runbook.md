@@ -1,6 +1,6 @@
 # Agent-native 平台：啟動與操作手冊
 
-系統分析與情境見 [platform-system-analysis.md](platform-system-analysis.md)。本文件只講怎麼跑起來、怎麼用。
+系統分析與情境見 [platform-system-analysis.md](platform-system-analysis.md)；一頁一頁的操作說明見 [user-guide.md](user-guide.md)，模組完成度見 [platform-architecture.svg](platform-architecture.svg)。本文件只講怎麼跑起來。
 
 ## 1. 一次性安裝（Windows，PowerShell）
 
@@ -38,6 +38,7 @@ npm --prefix apps/web run dev
 | `CELLGEN_PLATFORM_DATA` | `data/platform` | episode 資料庫、wiki、模型、匯出、每次求解的輸出 |
 | `CELLGEN_LLM_BASE_URL` | `http://localhost:11434/v1` | Ollama 的 OpenAI 相容端點 |
 | `CELLGEN_AGENT_MODEL` | `qwen3:8b` | 地端 agent 用的模型 |
+| `CELLGEN_LLM_NUM_CTX` | `16384` | 呼叫 Ollama 的 context 長度（走原生 `/api/chat`） |
 | `CELLGEN_LLM_REFLECTOR` | `0` | `1` 時 episode 結束後用 LLM 萃取教訓（會用到 GPU） |
 | `CELLGEN_DEFAULT_TIME_LIMIT` | `60` | 每次求解秒數上限 |
 | `CELLGEN_PLAYBOOK_THRESHOLD` | `3` | 策略升為「已驗證」需要的有效次數 |

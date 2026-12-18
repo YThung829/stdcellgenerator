@@ -291,6 +291,7 @@ Read one before writing a new plugin -- the idioms (reified booleans,
 ### `src/cellgen/core/routing.py`
 
 - `prohibit_routing_to_left_cell_boundaries` — Ban every edge that touches the left cell boundary (col == 0).
+- `block_tracks` — Close routing tracks: ban every edge (wire or via) that touches one.
 - `prohibit_routing_to_right_cell_boundaries` — Ban every edge whose col exceeds the cell's right boundary at the chosen
 - `bind_gate_sharing_to_columns` — Per-tier gate sharing reification.
 - `gate_cut_window` — Per-tier sliding-window reification of "gate is cut over X consecutive cols".

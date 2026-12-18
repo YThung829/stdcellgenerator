@@ -53,7 +53,7 @@ CellGenerator 用 CP-SAT（SMTCellUCSD 2.0 引擎）同時解 standard cell 的�
 | **Action（動作）** | 對求解設定的一次操作，例如 `solve_full`、`fix_instances`、`set_objective_weights`。全部 22 個，見 [§7.3](#73-動作清單)。所有操作者都只能用這些動作。 |
 | **ModelConfig（模型設定）** | 引擎每次求解都是重新建模，所以「目前的模型」其實是一份設定：preset、cell、成本權重、停用的規則、掛上的積木、釘住的電晶體位置。每個動作都是對這份設定的修改。 |
 | **Objective 與 Score** | Objective 是 solver 自己回報的成本，會被權重旋鈕改變（把 `via_cost` 設成 0，objective 就「變好」）。**Score** 是把同一份版面用架構的參考成本重新計價，旋鈕改不動它。平台的「最佳分數」、評估、獎勵一律看 score。**注意 API 的欄位名稱**：結果裡的 `objective` 就是 score，solver 自己的數字叫 `solver_objective`。 |
-| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`）、結構（開路、短路、越界、層數）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。只解擺放（`solve_placement_only`）的結果一定「未通過」，因為還沒繞線（`routed` 檢查），這是正常的，也不算模型缺口。 |
+| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`，用 `relax_rule` 或用 `set_solver_option` 放寬規則都算）、結構（越界、層數、同一段線兩個 net）、邏輯 LVS（`lvs`：從版面幾何重建連線，和 netlist 比對開路與短路；目前只支援 FinFET）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。只解擺放（`solve_placement_only`）的結果一定「未通過」，因為還沒繞線（`routed` 檢查），這是正常的，也不算模型缺口。 |
 | **操作者（Operator）** | 誰做的這一步：`human`（人）、`cloud_model`（雲端老師）、`local_model`（地端 agent）、`auto_explore`（自動探索）、`replay`（重播）。 |
 | **積木（Block）** | 掛到引擎上的額外 constraint。有兩種：開發區沙盒裡用 Python 寫的 plugin，以及用「積木代數」寫成 JSON 的代數積木。 |
 | **測試集（split = test）** | 被保留下來做評估的 episode／任務。它們不會進 playbook、案例庫，也不會進訓練資料，避免 agent 先看到考題。 |
@@ -207,7 +207,7 @@ ollama pull qwen3:8b
 
 | 欄位 | 說明 |
 |---|---|
-| 製程 preset | `FinFET_4T_SH`、`CFET_4T_SH`、`QFET_4T_SH` |
+| 製程 preset | `FinFET_4T_SH`、`CFET_4T_SH`、`QFET_4T_SH`，以及資源較少的難題製程：`FinFET_3T_SH`（M0 每排少一條）、`FinFET_4T_SH_M1C3`（每三條 M1 關一條）、`FinFET_3T_SH_M1C3`（兩者都砍）。製程就是這個 episode 的資源預算，開了之後不能換 |
 | Netlist | 「preset 內建元件庫」，或你在實驗區上傳的 netlist |
 | Cell | 這份 netlist 裡的 subckt，例如 `NAND2_X1 · 4T 4N` |
 | 任務 | 給 agent 的話，也是事後標註的起點。預設「把線長和 via 數壓低，最後要通過驗證。」 |
@@ -446,6 +446,15 @@ curl -s -X POST $API/episodes/$EP/actions -H 'Content-Type: application/json' \
 
 這正是平台想讓 agent 學會的技能。
 
+**資源少的製程上繞不出來**
+在 `FinFET_3T_SH`、`FinFET_3T_SH_M1C3` 這類製程上，三、四個輸入的 cell（AOI21、OAI22）常常直接 INFEASIBLE。製程不能換、關掉的 track 也開不回來（`relax_rule` 和 `set_solver_option` 都碰不到它），能動的只有：
+
+1. 改擺放：`fix_instances`、`enable_mirror`、兩段式。
+2. 加 dummy：`enable_dummy_slots count=2`，cell 會變寬。測試裡 2 個 dummy 是能救回來的最少數量；允許 4 個時 solver 有時找得到更便宜的版面（AOI21：9076 → 9028）。
+3. 都不行就 `finish outcome=abandoned`，在 summary 寫明這顆 cell 在這個製程上需要多少額外寬度。
+
+放寬規則（`relax_rule`，或把 `MPO`、`m0_pin_separation` 這類選項調鬆）換來的版面不會通過驗證。
+
 **我想知道某個參數對繞線的影響**
 實驗區 → 繞線參數掃描，見 [§6.2](#62-繞線參數掃描固定-placement)。
 
@@ -515,12 +524,16 @@ Episodes → 選一筆 → 重播並比對。
 | 驗證一直顯示「DRC deck 未設定」 | 沒有設 `CELLGEN_DRC_DECK`。其他檢查照常運作，這一項不會假裝通過 |
 | playbook 條目一直是「候選」 | 有效次數未達門檻；多跑幾個 episode，或在 Playbook 手動升級 |
 | 頁面出現「API offline」 | API 沒在執行。重新執行 `scripts\start-platform.ps1` |
+| `load_cell` 回錯誤「the process is fixed for this episode」 | 製程是 episode 的資源預算，不能中途換。要做另一個製程就開新的 episode |
+| 用 `set_solver_option` 改了 `MPO` 或 `m0_pin_separation` 之後驗證未通過，`rules_intact` 列出一條規則 | 這些選項會關掉或放寬設計規則，和 `relax_rule` 一樣不算數。把選項改回製程的設定 |
+| 驗證的 `lvs` 未通過，寫「open: net X is in 2 pieces」或「short」 | 版面的實際連線和 netlist 不符。solver 判為合法卻 LVS 失敗時，會記成模型缺口，請回報 |
 
 ## 16. 已知限制
 
 * 引擎在同一設定下只保證指標可重現，版面幾何可能不同；重播只比 status 與 objective。
 * `resolve_window` 只在擺放層級放開視窗；繞線每次整體重算。
-* 引擎還沒有輸出 GDS，所以 DRC 要等 GDS 輸出和製程 deck 都到位。
+* 引擎有 GDS 輸出程式（`engine/src/cellgen/postprocess/gds_*_SH.py`），但平台還沒有在求解後呼叫它，所以 DRC 要等平台接上 GDS 輸出、加上製程 deck 才能跑。
+* LVS 是邏輯層的：從版面幾何重建連線和 netlist 比對，只支援 FinFET。上下排 source/drain 的合併與 gate cut 依引擎 GDS 輸出程式的畫法判定；在 GDS 上做實體 LVS 不在平台範圍內。
 * Agent Lightning 的訓練器需要 Linux／WSL2＋GPU；本機只提供 adapter 與任務匯出。
 * CFET 在改過 via 成本時無法精確分辨長 via，那一步的 score 記為空值，不亂猜。
 * 目前的測試集太簡單，評估分不出變體好壞。

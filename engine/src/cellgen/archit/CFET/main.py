@@ -1700,6 +1700,12 @@ class CFET:
         if self.M1_MPO > 0:
             apply(self, pin.m1_minimum_pin_opening, top_layer, mar_params, eol_params)
 
+        # Closed tracks are part of the process (a resource budget), applied
+        # directly so relax_rule cannot reopen them.
+        blocked = (self.cell_config.get("blocked_tracks") or {}).get("value") or {}
+        if blocked:
+            rt.block_tracks(self, blocked)
+
         # ^ M0 pin: at least MPO entry point (besides its M1 SON) usable for routing
         apply(self, pin.m0_pin)
 

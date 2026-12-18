@@ -89,7 +89,8 @@ class NoParams(BaseModel):
 
 class LoadCell(BaseModel):
     cell: str = Field(description="Subckt name, e.g. NAND2_X1")
-    preset: str | None = Field(None, description="Engine preset (tech + grid), e.g. FinFET_4T_SH")
+    preset: str | None = Field(None, description="Must be the episode's own preset (or omitted): the process is "
+                               "the resource budget and cannot change within an episode")
     netlist_id: str | None = Field(None, description="An uploaded netlist id; omit for the preset's library")
 
 
@@ -186,11 +187,17 @@ class Finish(BaseModel):
 
 # -------------------------------------------------------------------- actions
 
-@action("load_cell", 1, "Select the cell (and optionally preset or uploaded netlist) to work on. Clears pinned placements.",
+@action("load_cell", 1, "Select the cell (or an uploaded netlist) to work on, within the episode's process. Clears pinned placements.",
         LoadCell, category="setup")
 def _load_cell(cfg: ModelConfig, p: LoadCell, ctx: Context) -> ModelConfig:
     if p.netlist_id and ctx.resolve_netlist and not ctx.resolve_netlist(p.netlist_id):
         raise ActionError(f"unknown netlist {p.netlist_id}")
+    if p.preset and p.preset != cfg.preset:
+        # The process -- its M0/M1 tracks, gear ratio, pitch -- is the episode's
+        # resource budget. Switching to a roomier one would solve a different,
+        # easier problem; open a new episode for another process instead.
+        raise ActionError(f"the process is fixed for this episode ({cfg.preset}); "
+                          f"open a new episode to work on {p.preset}")
     return cfg.model_copy(update={
         "cell": p.cell, "preset": p.preset or cfg.preset, "netlist_id": p.netlist_id,
         "pinned": {}})

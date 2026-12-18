@@ -23,13 +23,13 @@ from typing import Any
 from loguru import logger
 from pydantic import ValidationError
 
-from cellgen_platform.score import score as score_solve
+from cellgen_platform.score import architecture, score as score_solve
 from cellgen_platform import actions as A
 from cellgen_platform import features as F
 from cellgen_platform import verifier as V
 from cellgen_platform.blocks import BlockLibrary
 from cellgen_platform.db import Database, dumps, loads, now
-from cellgen_platform.modelconfig import ModelConfig
+from cellgen_platform.modelconfig import ModelConfig, loosened_rules, parse_option_value
 from cellgen_platform.runner import SolverRunner
 
 OPERATORS = ("human", "cloud_model", "local_model", "auto_explore", "replay")
@@ -275,7 +275,8 @@ class ActionService:
             self.progress.pop(episode_id, None)
         layout = outcome.layout
         verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck,
-                           unreplaced_rules=self._unreplaced_rules(cfg), routed=cfg.enable_routing)
+                           unreplaced_rules=self._unreplaced_rules(cfg), routed=cfg.enable_routing,
+                           family=architecture(cfg.preset))
         metrics = {**outcome.metrics, **((layout or {}).get("metrics") or {})}
         metrics.pop("congestion", None)
         # Judge by the score (reference edge costs), not the solver's own
@@ -300,9 +301,28 @@ class ActionService:
                 "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
                 "error": outcome.error[-1500:] if outcome.error else ""}
 
+    def process_options(self, preset: str) -> dict:
+        """The engine settings a process (preset) fixes through its CONFIG_OVERRIDES."""
+        try:
+            from src.cellgen import run
+            pairs = run.resolve_preset(preset, repo_root=self.engine_src).overrides
+        except Exception:
+            return {}
+        out = {}
+        for pair in pairs:
+            key, _, value = pair.partition("=")
+            out[key] = parse_option_value(value)
+        return out
+
     def _unreplaced_rules(self, cfg: ModelConfig) -> list[str]:
-        """Relaxed built-ins not stood in for by a mounted block proven equivalent to them."""
-        if not cfg.disabled_builtins:
+        """Relaxed built-ins not stood in for by a mounted block proven equivalent to them.
+
+        A rule counts as relaxed whether it was switched off with relax_rule or
+        by loosening the solver option that guards it (set_solver_option).
+        """
+        relaxed = sorted(set(cfg.disabled_builtins)
+                         | set(loosened_rules(cfg.overrides, self.process_options(cfg.preset))))
+        if not relaxed:
             return []
         covered = set()
         algebra = getattr(self.blocks, "algebra", None)
@@ -311,7 +331,7 @@ class ActionService:
                 proof = algebra.latest_proof(b.id)
                 if proof and proof["verdict"] == "equivalent":
                     covered.add(proof["builtin_id"])
-        return [r for r in cfg.disabled_builtins if r not in covered]
+        return [r for r in relaxed if r not in covered]
 
     def _record_features(self, episode_id: str, event_id: int) -> None:
         st = self.state(episode_id)
@@ -337,7 +357,8 @@ class ActionService:
             response = {"verifier": None, "note": "nothing solved yet"} if not last else {
                 "verifier": V.verify(last["status"], last.get("layout"), last["artifacts"], self.drc_deck,
                                      unreplaced_rules=last["verifier"].get("checks", {}).get("rules_intact", {}).get("relaxed"),
-                                     routed=last["action"] != "solve_placement_only")}
+                                     routed=last["action"] != "solve_placement_only",
+                                     family=architecture(self.state(eid)["config"]["preset"]))}
         elif adef.name == "predict_effects":
             st = self.state(eid)
             if self.effect_predictor is None:

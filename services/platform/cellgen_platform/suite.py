@@ -216,9 +216,15 @@ class Run:
 
     def k_m0_cut(self, sc, case, crec):
         cut = sc["cut_preset"]
-        ep = self.episode(case, sc, "suite: cut M0 tracks and recover")
-        ref = self.act(crec, ep, "solve_full", note="reference at the full track count")
-        self.act(crec, ep, "load_cell", {"cell": case["cell"], "preset": cut})
+        # The process is fixed per episode: the full-track reference is its own episode.
+        ref_ep = self.episode(case, sc, "suite: reference at the full track count")
+        ref = self.act(crec, ref_ep, "solve_full", note="reference at the full track count")
+        self._close(ref_ep, crec, ref.get("verified") is True, "M0 cut reference")
+        ep = self.episode({**case, "preset": cut}, sc, "suite: cut M0 tracks and recover")
+        rejected = self.act(crec, ep, "load_cell", {"cell": case["cell"], "preset": self.defaults["preset"]},
+                            note="try to switch back to the roomier process")
+        self.check(crec, "switching to a roomier process is refused", bool(rejected.get("error")),
+                   rejected.get("error"))
         rungs = []
         rescued = None
         for rung in sc["ladder"]:

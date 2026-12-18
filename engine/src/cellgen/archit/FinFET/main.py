@@ -1733,6 +1733,12 @@ class FinFET:
         if self.M1_MPO > 0:
             apply(self, pin.m1_minimum_pin_opening, top_layer, mar_params, eol_params)
 
+        # Closed tracks are part of the process (a resource budget), applied
+        # directly so relax_rule cannot reopen them.
+        blocked = (self.cell_config.get("blocked_tracks") or {}).get("value") or {}
+        if blocked:
+            rt.block_tracks(self, blocked)
+
         # M0 pin SON entry-point rule.
         apply(self, pin.m0_pin)
         if self.cell_config["m0_pin_separation"]["value"]:

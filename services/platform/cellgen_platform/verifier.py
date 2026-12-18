@@ -35,7 +35,7 @@ VERSION = 1
 
 def verify(status: str, layout: dict | None, artifacts: dict | None = None,
            drc_deck: str = "", unreplaced_rules: list[str] | None = None,
-           routed: bool = True) -> dict:
+           routed: bool = True, family: str | None = None) -> dict:
     checks: dict[str, dict] = {}
     checks["solver"] = {"pass": status in SOLVED, "status": status}
     if not routed:
@@ -53,6 +53,11 @@ def verify(status: str, layout: dict | None, artifacts: dict | None = None,
     else:
         checks["structure"] = {"pass": None, "reason": "no layout"}
 
+    if layout is not None and status in SOLVED and routed:
+        checks["lvs"] = lvs_check(layout, family)
+    else:
+        checks["lvs"] = {"pass": None, "reason": "nothing routed to compare"}
+
     checks["drc"] = drc_check((artifacts or {}).get("gds"), drc_deck)
 
     decided = [c["pass"] for c in checks.values() if c.get("pass") is not None]
@@ -60,6 +65,9 @@ def verify(status: str, layout: dict | None, artifacts: dict | None = None,
     gaps = []
     if checks["solver"]["pass"] and checks["structure"].get("pass") is False:
         gaps = [{"kind": "structure", "detail": v} for v in checks["structure"]["violations"]]
+    if checks["solver"]["pass"] and checks["lvs"].get("pass") is False:
+        # The solver called it a legal layout; the netlist says it is not.
+        gaps += [{"kind": "lvs", "detail": v} for v in checks["lvs"]["violations"]]
     return {"version": VERSION, "pass": passed, "checks": checks, "model_gaps": gaps}
 
 
@@ -104,6 +112,115 @@ def structure_check(layout: dict, require_routing: bool = True) -> dict:
 
     return {"pass": not violations, "violations": violations[:50],
             "checked": {"segments": len(segments), "nets": len(routed)}}
+
+
+POWER_NETS = {"VDD", "VSS", "VDDA", "VSSA", "-1"}
+LVS_FAMILIES = {"FinFET"}
+
+
+def lvs_check(layout: dict, family: str | None) -> dict:
+    """Logical LVS: rebuild connectivity from the layout's geometry and compare it with the netlist.
+
+    The net names written on the wires are ignored. Every point a wire passes
+    through is connected to it, wires that meet connect, and each transistor
+    terminal is attached by position. Then every signal net must come out as
+    one piece (no open), no piece may join two nets (no short), and no power
+    terminal may touch a signal net.
+
+    Device-layer connectivity follows the engine's own GDS writer
+    (postprocess/gds_FinFET_SH.py): a terminal spans its device's rows; upper
+    and lower source/drain terminals on the same column with the same net share
+    one local interconnect (``_lisd_merged``); upper and lower gates on a column
+    share poly unless their nets differ, where the writer draws a gate cut.
+    Physical LVS on the GDS is out of scope here.
+    """
+    if family not in LVS_FAMILIES:
+        return {"pass": None, "state": "not_supported", "reason": f"logical LVS covers {sorted(LVS_FAMILIES)} only"}
+    parent: dict[tuple, tuple] = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        parent[find(a)] = find(b)
+
+    segments = layout.get("segments", [])
+    placement = layout.get("placement", [])
+    for seg in segments:
+        union(tuple(seg["a"]), tuple(seg["b"]))
+    rows = sorted({n[1] for n in parent} | {t["y"] for t in placement} | {t["y"] + t["height"] for t in placement})
+
+    terminals: dict[str, list[tuple]] = defaultdict(list)   # net -> terminal nodes
+    who: dict[tuple, str] = {}
+    gates_by_col: dict[float, list] = defaultdict(list)
+    sd_by_col: dict[tuple, list] = defaultdict(list)
+    for t in placement:
+        x, w, y, h = t["x"], t["width"], t["y"], t["height"]
+        s_col, d_col = (x + w, x) if t["flip"] else (x, x + w)
+        for role, col in (("src_net", s_col), ("gate_net", x + w / 2), ("drn_net", d_col)):
+            nodes = [(0, r, col) for r in rows if y <= r <= y + h]
+            for n in nodes:
+                find(n)
+            for n in nodes[1:]:
+                union(nodes[0], n)                      # a terminal spans its device's rows
+            net = t[role]
+            terminals[net].append(nodes[0])
+            who.setdefault(nodes[0], f"{t['name']}.{role[0].upper()}")
+            if role == "gate_net":
+                gates_by_col[col].append((net, nodes[0]))
+            else:
+                sd_by_col[(col, net)].append(nodes[0])
+    for nodes in sd_by_col.values():                    # merged local interconnect
+        for n in nodes[1:]:
+            union(nodes[0], n)
+    for gates in gates_by_col.values():                 # shared poly unless cut
+        for net, node in gates[1:]:
+            if net == gates[0][0]:
+                union(gates[0][1], node)
+
+    # A wire connects everything lying on it, not only its two ends.
+    lines: dict[tuple, list[tuple]] = defaultdict(list)
+    for q in list(parent):
+        lines[("h", q[0], q[1])].append(q)
+        lines[("v", q[0], q[2])].append(q)
+    for seg in segments:
+        (la, ra, ca), (lb, rb, cb) = seg["a"], seg["b"]
+        if la != lb:
+            continue
+        if ra == rb:
+            lo, hi = sorted((ca, cb))
+            on = [q for q in lines[("h", la, ra)] if lo <= q[2] <= hi]
+        else:
+            lo, hi = sorted((ra, rb))
+            on = [q for q in lines[("v", la, ca)] if lo <= q[1] <= hi]
+        for q in on:
+            union(tuple(seg["a"]), q)
+
+    violations: list[str] = []
+    piece_net: dict[tuple, str] = {}
+    signal = [n for n in terminals if n not in POWER_NETS]
+    for net in sorted(signal):
+        pieces: dict[tuple, list[str]] = defaultdict(list)
+        for node in terminals[net]:
+            pieces[find(node)].append(who.get(node, str(node)))
+        if len(pieces) > 1:
+            groups = "; ".join(", ".join(sorted(set(v))) for v in pieces.values())
+            violations.append(f"open: net {net} is in {len(pieces)} pieces ({groups})")
+        for root in pieces:
+            other = piece_net.get(root)
+            if other and other != net:
+                violations.append(f"short: nets {sorted([net, other])} are connected")
+            piece_net[root] = net
+    for net in sorted(POWER_NETS & set(terminals)):
+        for node in terminals[net]:
+            other = piece_net.get(find(node))
+            if other:
+                violations.append(f"short: {who.get(node, node)} ({net}) touches net {other}")
+    return {"pass": not violations, "state": "ran", "violations": violations[:50],
+            "checked": {"signal_nets": len(signal), "transistors": len(placement)}}
 
 
 def drc_check(gds: str | None, deck: str) -> dict:

@@ -227,6 +227,12 @@ def generate_config(track, tech, height_config, circuit_names, output_dir,
             "value": "All",
             "info": "[TECH][DH Only] Passthrough options"
         },
+        "blocked_tracks": {
+            "value": {},
+            "info": "[TECH] Routing tracks closed by the process, per layer: "
+                    "{\"M1\": {\"every\": 3, \"offset\": 1}} or {\"M0\": {\"indices\": [0]}}. "
+                    "A resource limit, not a rule: relax_rule cannot reopen it (FinFET, CFET)."
+        },
         "insert_num_db": {
             "value": 0,
             "info": "[TECH] Maximum number of diffusion breaks allowed to use"

@@ -445,3 +445,75 @@ def test_agent_out_of_steps_with_nothing_verified_is_abandoned(platform):
     LocalAgent(svc, platform.knowledge, platform.predictor,
                FakeLLM([("query_state", {})]), max_steps=1).run(eid, "t")
     assert svc.episode(eid)["status"] == "abandoned"
+
+
+def test_loosening_a_rule_option_counts_as_relaxing_the_rule(svc):
+    """set_solver_option must not be a side door around relax_rule."""
+    eid = new(svc)
+    svc.execute(eid, "set_solver_option", {"key": "MPO", "value": 0})
+    r = svc.execute(eid, "solve_full", {})["result"]
+    assert not r["verifier"]["pass"]
+    assert r["verifier"]["checks"]["rules_intact"]["relaxed"] == ["pin.m1_minimum_pin_opening"]
+    svc.execute(eid, "set_solver_option", {"key": "MPO", "value": 3})      # tightening is fine
+    assert svc.execute(eid, "solve_full", {})["result"]["verifier"]["checks"]["rules_intact"]["pass"]
+
+
+def test_rule_options_are_judged_against_the_process():
+    from cellgen_platform.modelconfig import loosened_rules
+
+    assert loosened_rules({"m0_pin_separation": False}) == []           # off by default: nothing lost
+    assert loosened_rules({"m0_pin_separation": False}, {"m0_pin_separation": True}) == ["pin.m0_pin_separation"]
+    assert loosened_rules({"MPO": 1}) == ["pin.m1_minimum_pin_opening"]
+    assert loosened_rules({"limit_m2_usage": False, "insert_num_db": 2}) == []   # knobs, not rules
+
+
+def test_the_process_cannot_change_inside_an_episode(svc):
+    eid = new(svc)
+    with pytest.raises(ServiceError, match="process is fixed"):
+        svc.execute(eid, "load_cell", {"cell": "INV_X1", "preset": "CFET_4T_SH"})
+    svc.execute(eid, "load_cell", {"cell": "NAND2_X1"})                  # another cell, same process: fine
+
+
+INV_LAYOUT = {
+    "pins": ["I", "ZN"],
+    "placement": [
+        {"name": "MM0S0", "x": 45.0, "y": 0.0, "flip": False, "width": 90.0, "height": 48.0,
+         "src_net": "ZN", "drn_net": "VSS", "gate_net": "I", "model": "NMOS"},
+        {"name": "MM1S0", "x": 45.0, "y": 96.0, "flip": False, "width": 90.0, "height": 48.0,
+         "src_net": "ZN", "drn_net": "VDD", "gate_net": "I", "model": "PMOS"}],
+    "segments": [
+        {"net": "ZN", "a": [0, 0.0, 45.0], "b": [1, 0.0, 45.0]},
+        {"net": "I", "a": [0, 48.0, 90.0], "b": [1, 48.0, 90.0]},
+        {"net": "ZN", "a": [1, 0.0, 45.0], "b": [1, 0.0, 90.0]},
+        {"net": "ZN", "a": [1, 0.0, 60.0], "b": [2, 0.0, 60.0]},
+        {"net": "I", "a": [1, 48.0, 90.0], "b": [1, 48.0, 120.0]},
+        {"net": "I", "a": [1, 48.0, 120.0], "b": [2, 48.0, 120.0]},
+        {"net": "ZN", "a": [2, 0.0, 60.0], "b": [2, 144.0, 60.0]},
+        {"net": "I", "a": [2, 0.0, 120.0], "b": [2, 144.0, 120.0]}],
+}
+
+
+def test_logical_lvs_reads_geometry_not_wire_labels():
+    import copy
+
+    from cellgen_platform.verifier import lvs_check
+
+    assert lvs_check(INV_LAYOUT, "FinFET")["pass"] is True
+    assert lvs_check(INV_LAYOUT, "CFET")["pass"] is None                 # not covered yet
+    # Relabelling every wire does not change what the geometry connects.
+    lied = copy.deepcopy(INV_LAYOUT)
+    for s in lied["segments"]:
+        s["net"] = "ZN"
+    assert lvs_check(lied, "FinFET")["pass"] is True
+    # One extra M0 wire from the input's access point down to the output's: a short.
+    short = copy.deepcopy(INV_LAYOUT)
+    short["segments"].append({"net": "I", "a": [1, 0.0, 90.0], "b": [1, 48.0, 90.0]})
+    assert any("short" in v for v in lvs_check(short, "FinFET")["violations"])
+    # Upper and lower gates with different nets get a gate cut, so they are not shorted.
+    split = copy.deepcopy(INV_LAYOUT)
+    split["placement"][1]["gate_net"] = "I2"
+    assert lvs_check(split, "FinFET")["pass"] is True
+    opened = copy.deepcopy(INV_LAYOUT)
+    opened["placement"][1]["src_net"] = "ZN"
+    opened["placement"][1]["drn_net"] = "ZN"   # the P drain now claims ZN but no wire takes it there
+    assert any(v.startswith("open: net ZN") or "short" in v for v in lvs_check(opened, "FinFET")["violations"])

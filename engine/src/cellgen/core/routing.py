@@ -35,6 +35,47 @@ def prohibit_routing_to_left_cell_boundaries(instance):
     instance.opt.Add(sum(gathered) == 0)
 
 
+def block_tracks(instance, spec):
+    """
+    Close routing tracks: ban every edge (wire or via) that touches one.
+
+    ``spec`` maps a layer name to the tracks closed on it, counted from the
+    left (vertical layers) or bottom (horizontal layers):
+
+        {"M1": {"every": 3, "offset": 1}}     close tracks 1, 4, 7, ...
+        {"M0": {"indices": [0]}}              close the first track
+
+    This is a resource limit of the process, not a design rule: callers apply
+    it directly, not through plugins.builtins.apply, so relax_rule cannot
+    switch it off.
+    """
+    lgg = instance.lgg
+    for layer, how in (spec or {}).items():
+        z = {name: idx for idx, name in lgg.idx_to_layer.items()}.get(layer)
+        if z is None:
+            raise ValueError(f"block_tracks: no layer {layer!r} (have {sorted(lgg.idx_to_layer.values())})")
+        vertical = lgg.layer_to_direction.get(layer) == "V"
+        axis = 2 if vertical else 1
+        tracks = sorted({n[axis] for n in lgg.G.nodes if n[0] == z})
+        if "indices" in how:
+            closed_idx = {int(i) for i in how["indices"]}
+        else:
+            every, offset = int(how["every"]), int(how.get("offset", 0))
+            closed_idx = {i for i in range(len(tracks)) if i % every == offset % every}
+        closed = {tracks[i] for i in closed_idx if 0 <= i < len(tracks)}
+        if not closed:
+            continue
+        instance.opt.log_comment(f"Blocking {len(closed)}/{len(tracks)} {layer} tracks ...")
+        logger.info(f"\t==\tBlocking {layer} tracks {sorted(closed)} of {len(tracks)}")
+        gathered = [
+            instance.edge_vars[(u, v)]
+            for u, v in lgg.edges()
+            if (u[0] == z and u[axis] in closed) or (v[0] == z and v[axis] in closed)
+        ]
+        if gathered:
+            instance.opt.Add(sum(gathered) == 0)
+
+
 def prohibit_routing_to_right_cell_boundaries(instance):
     """
     Ban every edge whose col exceeds the cell's right boundary at the chosen

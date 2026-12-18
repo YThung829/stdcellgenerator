@@ -77,6 +77,44 @@ class ModelConfig(BaseModel):
         return {"plugins": plugins, "manifest": manifest, "engine_patch": ""}
 
 
+# Solver options that switch a built-in design rule on or off: (rule id,
+# engine default, does `new` loosen the rule relative to `base`). Loosening one
+# against the process's own setting relaxes that rule as surely as relax_rule
+# does, so the verifier must count it the same way.
+RULE_OPTIONS: dict[str, tuple] = {
+    "MPO": ("pin.m1_minimum_pin_opening", 2, lambda base, new: int(new or 0) < int(base or 0)),
+    "m0_pin_separation": ("pin.m0_pin_separation", False, lambda base, new: bool(base) and not new),
+    "enable_via_induce": ("rule.via_induce_vertical_metal", False, lambda base, new: bool(base) and not new),
+}
+
+
+def parse_option_value(text: str) -> Any:
+    """`true` / `2` / `null` / `external`, as the engine's --override parser reads them."""
+    low = text.strip().lower()
+    if low in ("true", "false"):
+        return low == "true"
+    if low in ("null", "none"):
+        return None
+    for cast in (int, float):
+        try:
+            return cast(text)
+        except ValueError:
+            pass
+    return text
+
+
+def loosened_rules(overrides: dict[str, Any], process: dict[str, Any] | None = None) -> list[str]:
+    """Built-in rules that `overrides` switch off relative to the process's own settings."""
+    out = []
+    for key, (rule_id, default, loosens) in RULE_OPTIONS.items():
+        if key not in overrides:
+            continue
+        base = (process or {}).get(key, default)
+        if loosens(base, overrides[key]):
+            out.append(rule_id)
+    return out
+
+
 def _literal(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"

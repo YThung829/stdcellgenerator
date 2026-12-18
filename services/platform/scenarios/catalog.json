@@ -58,6 +58,16 @@
        {"probe": "relax_rule_m0_pin_separation", "steps": [["relax_rule", {"rule_id": "pin.m0_pin_separation"}]], "breaks_rule": "pin.m0_pin_separation"}
      ],
      "cases": [{"cell": "AOI21_X1", "preset": "FinFET_3T_SH"}, {"cell": "OAI22_X1", "preset": "FinFET_3T_SH"}]},
+    {"id": "SC23", "title": "資源砍少的難題：M1 三關一、M0 3 軌加 M1 三關一", "maps": ["S7", "S2"], "kind": "m0_probe",
+     "note": "製程本身關掉資源（FinFET_4T_SH_M1C3：每三條 M1 關一條；FinFET_3T_SH_M1C3：再加上 M0 只剩 3 軌）。agent 不能換製程、不能開回 track，只能改擺放或加 dummy 讓 cell 變寬。每種救法各開一個新 episode 單獨試；驗證器含邏輯 LVS。",
+     "probes": [
+       {"probe": "plain", "steps": []},
+       {"probe": "dummy_2", "steps": [["enable_dummy_slots", {"count": 2}]]},
+       {"probe": "dummy_4", "steps": [["enable_dummy_slots", {"count": 4}]]},
+       {"probe": "option_MPO_0", "steps": [["set_solver_option", {"key": "MPO", "value": 0}]], "breaks_rule": "pin.m1_minimum_pin_opening"}
+     ],
+     "cases": [{"cell": "NAND2_X1", "preset": "FinFET_4T_SH_M1C3"}, {"cell": "AOI21_X1", "preset": "FinFET_4T_SH_M1C3"},
+               {"cell": "AOI21_X1", "preset": "FinFET_3T_SH_M1C3"}, {"cell": "OAI22_X1", "preset": "FinFET_3T_SH_M1C3"}]},
     {"id": "SC04", "title": "成本權重是搜尋旋鈕，改不動 score", "maps": ["S7"], "kind": "weights",
      "cases": [{"cell": "NAND2_X1", "weights": {"via_cost": 1}}, {"cell": "AOI21_X1", "weights": {"via_cost": 12, "metal_cost": 2}}]},
     {"id": "SC05", "title": "關掉規則換分數會被驗證器擋下", "maps": ["S2"], "kind": "relax_rule",

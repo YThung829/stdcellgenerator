@@ -5,6 +5,10 @@ so success is never taken from the objective value. The verifier runs checks
 that do not trust the model's own bookkeeping:
 
 * ``solver``      -- did CP-SAT return a solution at all (OPTIMAL / FEASIBLE)?
+* ``routed``      -- present only for a placement-only solve, and always a
+                     failure: a placement is a step towards a layout, not a
+                     layout. It is not a model gap either -- nothing was
+                     supposed to be routed.
 * ``structure``   -- re-derived from the ``.res`` geometry, not from CP-SAT:
                      every net with pins is routed, every segment is axis-
                      aligned or a via, nothing is outside the cell, the top
@@ -30,9 +34,13 @@ VERSION = 1
 
 
 def verify(status: str, layout: dict | None, artifacts: dict | None = None,
-           drc_deck: str = "", unreplaced_rules: list[str] | None = None) -> dict:
+           drc_deck: str = "", unreplaced_rules: list[str] | None = None,
+           routed: bool = True) -> dict:
     checks: dict[str, dict] = {}
     checks["solver"] = {"pass": status in SOLVED, "status": status}
+    if not routed:
+        checks["routed"] = {"pass": False, "reason": "placement only: nothing routed yet; "
+                            "route_with_placement routes this placement"}
     # A layout solved with a design rule switched off proves nothing about the
     # real rules, unless the rule was replaced by a block proven equivalent.
     if unreplaced_rules:
@@ -41,7 +49,7 @@ def verify(status: str, layout: dict | None, artifacts: dict | None = None,
         checks["rules_intact"] = {"pass": True}
 
     if layout is not None and status in SOLVED:
-        checks["structure"] = structure_check(layout)
+        checks["structure"] = structure_check(layout, require_routing=routed)
     else:
         checks["structure"] = {"pass": None, "reason": "no layout"}
 
@@ -55,7 +63,7 @@ def verify(status: str, layout: dict | None, artifacts: dict | None = None,
     return {"version": VERSION, "pass": passed, "checks": checks, "model_gaps": gaps}
 
 
-def structure_check(layout: dict) -> dict:
+def structure_check(layout: dict, require_routing: bool = True) -> dict:
     violations: list[str] = []
     tech = layout.get("tech", {})
     segments = layout.get("segments", [])
@@ -67,8 +75,9 @@ def structure_check(layout: dict) -> dict:
     terminal_nets = {p[k] for p in placement for k in ("src_net", "drn_net", "gate_net")} - power
     routed = {s["net"] for s in segments}
     pins = set(layout.get("pins", []))
-    for net in sorted((terminal_nets & pins) - routed):
-        violations.append(f"pin net {net} has no routing")
+    if require_routing:
+        for net in sorted((terminal_nets & pins) - routed):
+            violations.append(f"pin net {net} has no routing")
 
     width = max([p["x"] + p["width"] for p in placement] or [0])
     max_layer = 0

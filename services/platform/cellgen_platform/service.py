@@ -275,7 +275,7 @@ class ActionService:
             self.progress.pop(episode_id, None)
         layout = outcome.layout
         verdict = V.verify(outcome.status, layout, outcome.artifacts, self.drc_deck,
-                           unreplaced_rules=self._unreplaced_rules(cfg))
+                           unreplaced_rules=self._unreplaced_rules(cfg), routed=cfg.enable_routing)
         metrics = {**outcome.metrics, **((layout or {}).get("metrics") or {})}
         metrics.pop("congestion", None)
         # Judge by the score (reference edge costs), not the solver's own
@@ -335,7 +335,9 @@ class ActionService:
         elif adef.name == "run_verifier":
             last = self._last_solve(eid)
             response = {"verifier": None, "note": "nothing solved yet"} if not last else {
-                "verifier": V.verify(last["status"], last.get("layout"), last["artifacts"], self.drc_deck)}
+                "verifier": V.verify(last["status"], last.get("layout"), last["artifacts"], self.drc_deck,
+                                     unreplaced_rules=last["verifier"].get("checks", {}).get("rules_intact", {}).get("relaxed"),
+                                     routed=last["action"] != "solve_placement_only")}
         elif adef.name == "predict_effects":
             st = self.state(eid)
             if self.effect_predictor is None:

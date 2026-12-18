@@ -364,3 +364,19 @@ def test_unfix_rejects_names_that_are_not_pinned(platform):
     svc.execute(eid, "route_with_placement", {})
     with pytest.raises(Exception, match="not pinned"):
         svc.execute(eid, "unfix_instances", {"names": ["M0S0"]})
+
+
+def test_placement_only_is_not_a_model_gap(platform):
+    """A placement has no wires by design. It fails verification (it is not a
+    layout yet) but must not file 'pin net has no routing' as a model gap."""
+    svc = platform.service
+    eid = svc.create_episode(task="t", config={"cell": "INV_X1"})["id"]
+    r = svc.execute(eid, "solve_placement_only", {})["result"]
+    v = r["verifier"]
+    assert v["pass"] is False and v["checks"]["routed"]["pass"] is False
+    assert v["checks"]["structure"]["pass"] is True and v["model_gaps"] == []
+    assert platform.db.one("SELECT COUNT(*) AS n FROM model_gaps")["n"] == 0
+    again = svc.execute(eid, "run_verifier", {})["response"]
+    assert again["verifier"]["checks"]["routed"]["pass"] is False and again["verifier"]["model_gaps"] == []
+    routed = svc.execute(eid, "route_with_placement", {})["result"]["verifier"]
+    assert routed["pass"] and "routed" not in routed["checks"]

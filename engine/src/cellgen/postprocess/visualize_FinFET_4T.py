@@ -41,9 +41,17 @@ def load_results(filename):
                 continue
 
             if line.startswith("** Cell Information"):
+                mode = None
                 next(f, None)
                 next(f, None)
                 next(f, None)
+                continue
+
+            # Any other section (Technology Parameters, ...) ends the current
+            # one. Without this a placement-only result, which has no Routing
+            # section, read the technology table as transistors.
+            if line.startswith("** ") and line.endswith("**"):
+                mode = None
                 continue
 
             if mode == "placement":

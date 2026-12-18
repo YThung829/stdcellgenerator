@@ -22,6 +22,7 @@
 9. [知識庫（顯式大腦）](#9-知識庫顯式大腦)
 10. [訓練與評估（隱式大腦與 RL 迴圈）](#10-訓練與評估隱式大腦與-rl-迴圈)
 11. [讓雲端模型當老師（MCP）](#11-讓雲端模型當老師mcp)
+    * [直接打 HTTP API](#111-直接打-http-api)
 12. [常見工作的做法](#12-常見工作的做法)
 13. [機密設計與資料](#13-機密設計與資料)
 14. [設定（環境變數）](#14-設定環境變數)
@@ -51,8 +52,8 @@ CellGenerator 用 CP-SAT（SMTCellUCSD 2.0 引擎）同時解 standard cell 的�
 | **Episode** | 一次解題的完整紀錄：初始設定、每一步動作、每一步結果、對話、最後的結局（成功／放棄／未通過驗證／人接手）。 |
 | **Action（動作）** | 對求解設定的一次操作，例如 `solve_full`、`fix_instances`、`set_objective_weights`。全部 22 個，見 [§7.3](#73-動作清單)。所有操作者都只能用這些動作。 |
 | **ModelConfig（模型設定）** | 引擎每次求解都是重新建模，所以「目前的模型」其實是一份設定：preset、cell、成本權重、停用的規則、掛上的積木、釘住的電晶體位置。每個動作都是對這份設定的修改。 |
-| **Objective 與 Score** | Objective 是 solver 自己回報的成本，會被權重旋鈕改變（把 `via_cost` 設成 0，objective 就「變好」）。**Score** 是把同一份版面用架構的參考成本重新計價，旋鈕改不動它。平台的「最佳分數」、評估、獎勵一律看 score。 |
-| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`）、結構（開路、短路、越界、層數）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。 |
+| **Objective 與 Score** | Objective 是 solver 自己回報的成本，會被權重旋鈕改變（把 `via_cost` 設成 0，objective 就「變好」）。**Score** 是把同一份版面用架構的參考成本重新計價，旋鈕改不動它。平台的「最佳分數」、評估、獎勵一律看 score。**注意 API 的欄位名稱**：結果裡的 `objective` 就是 score，solver 自己的數字叫 `solver_objective`。 |
+| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`）、結構（開路、短路、越界、層數）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。只解擺放（`solve_placement_only`）的結果一定「未通過」，因為還沒繞線（`routed` 檢查），這是正常的，也不算模型缺口。 |
 | **操作者（Operator）** | 誰做的這一步：`human`（人）、`cloud_model`（雲端老師）、`local_model`（地端 agent）、`auto_explore`（自動探索）、`replay`（重播）。 |
 | **積木（Block）** | 掛到引擎上的額外 constraint。有兩種：開發區沙盒裡用 Python 寫的 plugin，以及用「積木代數」寫成 JSON 的代數積木。 |
 | **測試集（split = test）** | 被保留下來做評估的 episode／任務。它們不會進 playbook、案例庫，也不會進訓練資料，避免 agent 先看到考題。 |
@@ -238,7 +239,7 @@ ollama pull qwen3:8b
 
   | 分頁 | 內容 |
   |---|---|
-  | 大腦建議 | 左邊是「地端 agent 這一輪會讀到的內容」：狀態摘要、相關 playbook、相似案例。右邊是「隱式大腦：候選動作排序」，列出每個動作的預期 Δ 和 P(可行)。資料不足時顯示「?」，來源欄位會說明是模型還是經驗平均 |
+  | 大腦建議 | 左邊是「地端 agent 這一輪會讀到的內容」：狀態摘要、相關 playbook、相似案例。右邊是「隱式大腦：候選動作排序」，列出每個動作的預期 Δ 和 P(可行)。資料不足時顯示「?」，來源欄位會說明是模型還是經驗平均。如果每一列都是 `-0.0%`、P(可行) 空白，表示預測器還沒學到這個狀態的任何差異，當作沒有建議即可 |
   | Agent 對話 | 地端 agent 的完整對話與 tool call。人或腳本操作的 episode 沒有對話 |
   | 目前模型 | 現在的 ModelConfig：權重、停用規則、積木、釘住的電晶體 |
   | 引擎出圖 | 引擎自己畫的 PNG |
@@ -251,15 +252,15 @@ ollama pull qwen3:8b
 |---|---|---|---|
 | 設定 | `load_cell` | | 換 cell／preset／netlist，並清掉釘住的位置 |
 | 求解 | `solve_full` | ✓ | 擺放與繞線一起解。釘住的電晶體會保持釘住 |
-| | `solve_placement_only` | ✓ | 只解擺放，保留擺放本身的合法性規則（gate sharing、gate-cut window、LISD sharing）。大 cell 快很多 |
-| | `route_with_placement` | ✓ | 把目前解的擺放全部釘住，只重新繞線 |
+| | `solve_placement_only` | ✓ | 只解擺放，保留擺放本身的合法性規則（gate sharing、gate-cut window、LISD sharing）。大 cell 快很多。結果沒有繞線，所以驗證一定「未通過」（`routed` 檢查），下一步接 `route_with_placement` |
+| | `route_with_placement` | ✓ | 把目前解的擺放全部釘住，只重新繞線。**釘住會一直保留**，之後的 `solve_full` 也照樣釘著；要自由重解，先 `unfix_instances names=[]` |
 | | `resolve_window` | ✓ | 視窗外釘住、視窗內放開重解（擺放層級的 LNS） |
 | 調模型 | `set_hint` | | 給電晶體建議位置 |
 | | `fix_instances` | | 釘住指定電晶體 |
 | | `unfix_instances` | | 放開指定電晶體；`names=[]` 全部放開。名稱錯了會報錯並列出目前釘住的 |
 | | `enable_mirror` | | 指定電晶體翻轉 |
 | | `enable_dummy_slots` | | 允許的 diffusion break 數（dummy） |
-| | `set_objective_weights` | | metal／via／virtual edge 成本。不影響 score |
+| | `set_objective_weights` | | 參數 `metal_cost`、`via_cost`、`virtual_edge_cost`（整數 0–100）。沒寫到的權重維持原值；`null` 也是「不動」，不是還原。要讓沒寫到的權重回到架構預設，加 `reset_others: true`。只影響 `solver_objective`，不影響 score |
 | | `set_solver_option` | | 白名單內的 solver 旗標 |
 | 規則與積木 | `relax_rule` / `restore_rule` | | 停用／恢復 built-in 規則 |
 | | `add_block` / `remove_block` | | 掛上／拿掉積木 |
@@ -268,7 +269,7 @@ ollama pull qwen3:8b
 | | `query_knowledge` | | 查規則、playbook、wiki、案例 |
 | | `run_verifier` | | 對目前結果重跑驗證 |
 | | `predict_effects` | | 預測器對候選動作的預估 |
-| Episode | `finish` | | 結束並寫下結果摘要 |
+| Episode | `finish` | | 結束 episode：`outcome` 是 `success` 或 `abandoned`，加一句 `summary`。和工作台的「人工確認完成／人工放棄」效果相同 |
 
 設定類動作不求解，所以可以先調好幾個旋鈕，再解一次。求解是唯一昂貴的步驟。
 
@@ -302,7 +303,7 @@ ollama pull qwen3:8b
 
   > 引擎在同一設定下不保證版面幾何相同，只保證指標相同，所以重播只比指標。
 
-  結果會顯示「每一步都重現了」或「有步驟沒有重現：…」。
+  結果會顯示「每一步都重現了」或「有步驟沒有重現：…」。重播會另開一個 episode（操作者 `replay`），所以 Episodes 清單會多一筆；耗時約等於原本所有求解的時間加總。查詢類步驟不會重播。
 * **設為測試集（不進訓練）／移回訓練集。**
 * **在工作台開啟**：回到工作台繼續看或操作。
 
@@ -386,6 +387,45 @@ claude mcp add cellgen-platform -- D:\STDcellgenerator\.venv\Scripts\python.exe 
 
 老師的軌跡只要通過驗證，就會進 SFT 資料集。
 
+### 11.1 直接打 HTTP API
+
+介面上每個按鈕都是呼叫 `http://localhost:8000/api/platform` 底下的 API，寫腳本或接其他工具時可以直接用。
+完整 schema 在 <http://localhost:8000/docs>（OpenAPI），每個 action 的參數 schema 在 `GET /meta` 的 `actions`。
+
+| 做什麼 | 方法與路徑 | Body／參數 |
+|---|---|---|
+| 列出 action、preset、solver option | `GET /meta` | |
+| 列出 cell | `GET /cells?preset=FinFET_4T_SH` | |
+| 開 episode | `POST /episodes` | `{"task": "...", "operator": "human", "config": {"preset": "FinFET_4T_SH", "cell": "AOI22_X1", "time_limit": 60}}`；可加 `"netlist_id"`、`"confidential": true`、`"split": "test"` |
+| 執行一個 action | `POST /episodes/{id}/actions` | `{"action": "solve_full", "params": {}, "operator": "human", "note": "為什麼"}` |
+| 看 episode（含每一步結果） | `GET /episodes/{id}` | |
+| 推翻 agent 的一步 | `POST /episodes/{id}/override` | `{"rejected": {...}, "chosen": {"action": "...", "params": {...}}, "note": "理由"}` |
+| 人接手 | `POST /episodes/{id}/take-over` | |
+| 結束（等同 `finish`） | `POST /episodes/{id}/close` | `{"outcome": "success" 或 "abandoned", "summary": "..."}` |
+| 事後標註 | `POST /episodes/{id}/relabel` | `{"hindsight_goal": "..."}` |
+| 設為測試集／移回 | `POST /episodes/{id}/split` | `{"split": "test"}` 或 `"train"` |
+| 重播 | `POST /episodes/{id}/replay` | |
+| 交給地端 agent | `POST /agent/runs` | `{"episode_id": "ep_..."}` 用現有 episode；或不給 id、給 `"task"` 和 `"config"` 讓它自己開（操作者記為 `local_model`）。`"policy": "scripted"` 是腳本策略；`max_steps` 預設 12 |
+| 看／停 agent | `GET /agent/runs/{run_id}`、`POST /agent/runs/{run_id}/stop` | |
+| agent 這一輪會讀到的內容 | `GET /agent/brief/{episode_id}` | |
+| 預測器排序 | `GET /predictor/rank/{episode_id}` | |
+| 檢索知識 | `GET /knowledge/search?q=dummy` | 可加 `&episode_id=` 一起找相似案例 |
+| 上傳 netlist | `POST /netlists` | `{"name": "...", "text": ".SUBCKT ...", "confidential": true}`（**預設就是機密**） |
+
+一個完整的最小流程（Git Bash）：
+
+```bash
+API=http://localhost:8000/api/platform
+EP=$(curl -s -X POST $API/episodes -H 'Content-Type: application/json' \
+  -d '{"task":"lower wirelength","config":{"preset":"FinFET_4T_SH","cell":"AOI22_X1"}}' | python -c "import json,sys;print(json.load(sys.stdin)['id'])")
+curl -s -X POST $API/episodes/$EP/actions -H 'Content-Type: application/json' -d '{"action":"solve_full"}'
+curl -s -X POST $API/episodes/$EP/actions -H 'Content-Type: application/json' \
+  -d '{"action":"finish","params":{"outcome":"success","summary":"first verified layout"}}'
+```
+
+求解類 action 的回應在 `result` 裡：`status`、`objective`（score）、`solver_objective`、`metrics`（`via_count`、`wirelength`、`cell_width`…）、`delta`、`verifier`（`pass` 與各項 `checks`）。
+查詢類 action 的回應在 `response` 裡。中文的 `task` 請用 UTF-8 送出（Windows 上的 Python 客戶端可設 `PYTHONIOENCODING=utf-8`）。
+
 ## 12. 常見工作的做法
 
 **我想看某顆 cell 能解到多好**
@@ -394,7 +434,7 @@ claude mcp add cellgen-platform -- D:\STDcellgenerator\.venv\Scripts\python.exe 
 **大 cell 一次全解太慢**
 1. `solve_placement_only`：幾秒內拿到合法擺放。
 2. `route_with_placement`：只繞線。
-3. 如果繞不通（INFEASIBLE），用 `unfix_instances names=[]` 放開，再用 `fix_instances`／`enable_mirror` 調擺放後重繞，或直接回 `solve_full`。
+3. 如果繞不通（INFEASIBLE），用 `unfix_instances names=[]` 放開，再用 `fix_instances`／`enable_mirror` 調擺放後重繞，或直接回 `solve_full`。**一定要先放開**：`route_with_placement` 釘住的擺放會一直保留，沒放開就 `solve_full` 也會是 INFEASIBLE。
 
 這正是平台想讓 agent 學會的技能。
 
@@ -460,8 +500,10 @@ Episodes → 選一筆 → 重播並比對。
 | 顯示「（模型未安裝）」 | `ollama pull qwen3:8b`，或把 `CELLGEN_AGENT_MODEL` 改成已安裝的模型 |
 | 求解失敗、log 有 `UnicodeDecodeError` | API 沒用 `-X utf8` 啟動 |
 | `route_with_placement` 一直 INFEASIBLE | 這個擺放真的繞不通（常見於 AOI21／AOI22 和大 cell）。放開擺放（`unfix_instances names=[]`）改用 `solve_full`，或換擺放 |
+| `solve_placement_only` 之後驗證「未通過」 | 正常：只有擺放、還沒繞線。接 `route_with_placement` |
+| `route_with_placement` 失敗後，`solve_full` 也 INFEASIBLE | 擺放還釘著。先 `unfix_instances names=[]` 再 `solve_full` |
 | `unfix_instances` 回錯誤「not pinned」 | 名稱拼錯（例如 `M0S0` 應為 `MM0S0`）。錯誤訊息會列出目前釘住的名稱 |
-| 改了 `via_cost`，objective 變好但「最佳分數」沒變 | 正常。score 用參考成本計價，旋鈕改不動它 |
+| 改了 `via_cost`，`solver_objective` 變好但「最佳分數」（API 的 `objective`）沒變 | 正常。score 用參考成本計價，旋鈕改不動它 |
 | 驗證一直顯示「DRC deck 未設定」 | 沒有設 `CELLGEN_DRC_DECK`。其他檢查照常運作，這一項不會假裝通過 |
 | playbook 條目一直是「候選」 | 有效次數未達門檻；多跑幾個 episode，或在 Playbook 手動升級 |
 | 頁面出現「API offline」 | API 沒在執行。重新執行 `scripts\start-platform.ps1` |

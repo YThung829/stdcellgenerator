@@ -312,7 +312,16 @@ class LocalAgent:
                     run.log.append(f"tool {name}: {text[:200]}")
                 if name == "finish" and "error" not in payload:
                     return
-        svc.close(episode_id, "abandoned", f"step limit {self.max_steps} reached", "local_model")
+        # Out of steps. A verified layout found on the way is still the
+        # episode's result: close with it rather than calling the work abandoned.
+        best = svc.state(episode_id)["best_result"]
+        if best and best["verifier"].get("pass"):
+            svc.close(episode_id, "success",
+                      f"step limit {self.max_steps} reached; best verified objective {best['objective']}"
+                      f" (step {best['seq']})", "local_model")
+        else:
+            svc.close(episode_id, "abandoned", f"step limit {self.max_steps} reached, nothing verified",
+                      "local_model")
 
 
 def _strip_think(text: str) -> str:

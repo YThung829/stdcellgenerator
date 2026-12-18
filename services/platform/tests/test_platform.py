@@ -423,3 +423,25 @@ def test_override_on_a_closed_episode_is_recorded_not_executed(platform):
     assert out == {"overridden": True, "executed": False}
     evs = svc.events(eid)
     assert len(evs) == n + 1 and evs[-1]["kind"] == "override"
+
+
+def test_agent_out_of_steps_keeps_its_verified_layout(platform):
+    """Running out of steps after a verified solve is a success, not an abandonment."""
+    from cellgen_platform.agent import LocalAgent
+
+    svc = platform.service
+    eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+    LocalAgent(svc, platform.knowledge, platform.predictor,
+               FakeLLM([("solve_full", {}), ("query_state", {})]), max_steps=2).run(eid, "t")
+    ep = svc.episode(eid)
+    assert ep["status"] == "success" and "best verified objective" in ep["outcome_note"]
+
+
+def test_agent_out_of_steps_with_nothing_verified_is_abandoned(platform):
+    from cellgen_platform.agent import LocalAgent
+
+    svc = platform.service
+    eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+    LocalAgent(svc, platform.knowledge, platform.predictor,
+               FakeLLM([("query_state", {})]), max_steps=1).run(eid, "t")
+    assert svc.episode(eid)["status"] == "abandoned"

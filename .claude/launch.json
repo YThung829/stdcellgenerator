@@ -5,13 +5,14 @@
       "name": "api",
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["-X", "utf8", "-m", "uvicorn", "cellgen_api.main:app", "--port", "8000", "--app-dir", "services/api"],
+      "env": { "CELLGEN_CORS_ORIGINS": "http://localhost:5173,http://localhost:5180" },
       "port": 8000
     },
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "apps/web", "run", "dev"],
-      "port": 5173
+      "runtimeArgs": ["--prefix", "apps/web", "run", "dev", "--", "--port", "5180"],
+      "port": 5180
     }
   ]
 }

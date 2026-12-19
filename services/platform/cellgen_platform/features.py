@@ -125,7 +125,7 @@ def summarize(config: dict, result: dict | None, netlist: dict) -> str:
         by = m.get("wirelength_by_layer", {})
         share = ", ".join(f"{k} {v / wl:.0%}" for k, v in sorted(by.items()) if wl)
         lines.append(f"Routing: {m.get('via_count')} vias, wirelength {wl} ({share}), "
-                     f"top layer M{m.get('top_layer_used')}, {m.get('flipped')} flipped, "
+                     f"top layer {m.get('top_layer') or m.get('top_layer_used')}, {m.get('flipped')} flipped, "
                      f"cell width {m.get('cell_width')}")
         cg = m.get("congestion") or {}
         if cg.get("totals"):

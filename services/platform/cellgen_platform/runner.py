@@ -19,7 +19,7 @@ from pathlib import Path
 from cellgen_worker.executor import RunExecutor, RunSpec
 from loguru import logger
 
-from cellgen_platform.layout import parse_res
+from cellgen_platform.layout import metal_layers, parse_res
 from cellgen_platform.modelconfig import ModelConfig
 
 
@@ -93,7 +93,8 @@ class SolverRunner:
         res = result.artifacts.get("res")
         if res and Path(res).is_file():
             try:
-                layout = parse_res(Path(res).read_text(encoding="utf-8", errors="replace"))
+                layout = parse_res(Path(res).read_text(encoding="utf-8", errors="replace"),
+                                   metal_layers(self.engine_src, config.preset))
             except Exception:  # a malformed .res must not lose the result
                 logger.exception(f"[{run_id}] could not parse {res}")
         status = result.status

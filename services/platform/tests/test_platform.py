@@ -20,7 +20,24 @@ def test_res_parser_reads_every_section():
     assert lay["pins"] == ["I", "ZN"]
     assert len(lay["segments"]) == 5
     m = lay["metrics"]
-    assert m["via_count"] == 2 and m["top_layer_used"] == 2 and m["wirelength_by_layer"]["M1"] == 75.0
+    assert m["via_count"] == 2 and m["top_layer_used"] == 2 and m["wirelength_by_layer"]["z1"] == 75.0
+    # With the process's layer names, z=1 is M0 on FinFET (z=0 is PC), not "M1".
+    named = parse_res(RES.format(obj=1021.0, flip="NF"), ["PC", "M0", "M1", "M2"])
+    assert named["metrics"]["wirelength_by_layer"]["M0"] == 75.0 and named["metrics"]["top_layer"] == "M1"
+
+
+def test_res_parser_reads_qfet_tier_column():
+    # QFET adds a Z column; positional parsing dropped every transistor (width read 0).
+    text = RES.format(obj=1.0, flip="NF").replace("Y  Flip", "Y  Z  Flip", 1)
+    lines = text.splitlines()
+    head = next(i for i, ln in enumerate(lines) if ln.startswith("Name"))
+    for i in range(head + 2, len(lines)):
+        if lines[i].startswith("MM"):
+            parts = lines[i].split()
+            lines[i] = " ".join(parts[:3] + ["PC1"] + parts[3:])
+    lay = parse_res("\n".join(lines))
+    assert [p["tier"] for p in lay["placement"]] == ["PC1", "PC1"]
+    assert lay["metrics"]["cell_width"] > 0
 
 
 def test_placement_injection_uses_res_x_and_var_row(tmp_path):
@@ -76,6 +93,19 @@ def test_route_with_placement_pins_the_solved_placement(svc, platform):
     cfg = platform.runner.calls[-1]
     assert cfg.enable_routing and cfg.pinned == {"MM0S0": [45.0, 0, False], "MM1S0": [45.0, 2, False]}
     assert "inject_placement=" in " ".join(cfg.engine_overrides())
+
+
+def test_route_with_placement_pins_last_one_solve(svc, platform):
+    # Seen in datagen: route_with_placement, then dummies + solve_full stayed INFEASIBLE because
+    # every transistor was still pinned. Its pins are temporary; explicit pins survive.
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "fix_instances", {"names": ["MM0S0"]})
+    svc.execute(eid, "route_with_placement", {})
+    assert set(platform.runner.calls[-1].pinned) == {"MM0S0", "MM1S0"}
+    svc.execute(eid, "enable_dummy_slots", {"count": 2})
+    svc.execute(eid, "solve_full", {})
+    assert set(platform.runner.calls[-1].pinned) == {"MM0S0"}
 
 
 def test_resolve_window_frees_only_the_window(svc, platform):

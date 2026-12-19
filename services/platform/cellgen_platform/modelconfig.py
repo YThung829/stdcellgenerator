@@ -42,6 +42,9 @@ class ModelConfig(BaseModel):
     blocks: list[Block] = Field(default_factory=list)
     # tran name -> [x_phys, y_raw?, flip?]  (the engine's inject_placement)
     pinned: dict[str, list] = Field(default_factory=dict)
+    # Names pinned automatically by route_with_placement / resolve_window. They hold
+    # for that one solve; the next solve_full or solve_placement_only frees them.
+    auto_pinned: list[str] = Field(default_factory=list)
     # Free-form hints that are recorded but not (yet) given to the solver.
     hints: dict[str, Any] = Field(default_factory=dict)
 

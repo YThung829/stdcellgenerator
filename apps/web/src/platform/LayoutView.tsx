@@ -21,8 +21,10 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
     const minX = Math.min(...xs) - pad, maxX = Math.max(...xs) + pad
     const minY = Math.min(...ys) - pad, maxY = Math.max(...ys) + pad
     const nets = [...new Set(layout.segments.map((s) => s.net))].sort()
-    return { minX, maxX, minY, maxY, nets }
+    const used = [...new Set(layout.segments.flatMap((s) => [s.a[0], s.b[0]]))].sort((a, b) => a - b)
+    return { minX, maxX, minY, maxY, nets, used }
   }, [layout])
+  const layerName = (z: number) => layout?.layer_names?.[z] ?? `z${z}`
 
   if (!layout || !geom) {
     return (
@@ -69,23 +71,23 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
               <line key={i} x1={ca} y1={fy(ra)} x2={cb} y2={fy(rb)} stroke={LAYER[la] ?? 'var(--color-ink-100)'}
                 strokeWidth={WIDTH[la] ?? 3} strokeLinecap="round" opacity={dim(s.net)}
                 onMouseEnter={() => setFocus(s.net)} onMouseLeave={() => setFocus(null)}>
-                <title>{`${s.net}  M${la}`}</title>
+                <title>{`${s.net}  ${layerName(la)}`}</title>
               </line>
             )
           }
           return (
             <rect key={i} x={ca - 3.5} y={fy(ra) - 3.5} width={7} height={7} fill="var(--color-ink-950)"
               stroke={LAYER[Math.max(la, lb)]} strokeWidth={1.6} opacity={dim(s.net)}>
-              <title>{`${s.net}  via M${la}→M${lb}`}</title>
+              <title>{`${s.net}  via ${layerName(la)}→${layerName(lb)}`}</title>
             </rect>
           )
         })}
       </svg>
       <div className="w-28 shrink-0 space-y-3 text-xs">
         <div className="space-y-1">
-          {['M0', 'M1', 'M2'].map((m, i) => (
-            <div key={m} className="flex items-center gap-2 text-ink-300">
-              <span className="h-1 w-5 rounded" style={{ background: LAYER[i] }} />{m}
+          {geom.used.map((z) => (
+            <div key={z} className="flex items-center gap-2 text-ink-300">
+              <span className="h-1 w-5 rounded" style={{ background: LAYER[z] ?? 'var(--color-ink-100)' }} />{layerName(z)}
             </div>
           ))}
           <div className="flex items-center gap-2 text-ink-300"><span className="h-2.5 w-2.5 rounded-sm border border-diff bg-diff/20" />diffusion</div>

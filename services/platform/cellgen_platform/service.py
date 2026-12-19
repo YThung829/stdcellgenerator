@@ -13,6 +13,8 @@ the action events of an episode and compares metrics step by step.
 
 from __future__ import annotations
 
+import re
+
 import hashlib
 import threading
 import uuid
@@ -299,7 +301,7 @@ class ActionService:
         return {"status": outcome.status, "objective": objective, "solver_objective": outcome.objective,
                 "walltime": outcome.walltime,
                 "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
-                "error": outcome.error[-1500:] if outcome.error else ""}
+                "error": _short_error(outcome.status, outcome.error)}
 
     def process_options(self, preset: str) -> dict:
         """The engine settings a process (preset) fixes through its CONFIG_OVERRIDES."""
@@ -595,3 +597,23 @@ def _close_enough(a, b) -> bool:
 def _truncate(obj, limit: int = 20000):
     s = dumps(obj)
     return obj if len(s) <= limit else {"truncated": True, "preview": s[:limit]}
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+_HINTS = {
+    "INFEASIBLE": "no layout satisfies the model: free pinned transistors, change placement, or allow dummy "
+                  "slots (enable_dummy_slots 2, then 4)",
+    "UNKNOWN": "time limit reached before any solution: raise time_limit or solve in two stages",
+}
+
+
+def _short_error(status: str, error: str | None) -> str:
+    """One readable line for the agent instead of the raw CP-SAT log (the full log stays in the artifacts)."""
+    if not error:
+        return ""
+    clean = _ANSI.sub("", error)
+    if status in _HINTS:
+        return f"{status}: {_HINTS[status]}"
+    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+    return " | ".join(lines[-3:])[-400:]

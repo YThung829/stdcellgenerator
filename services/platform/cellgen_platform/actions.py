@@ -200,15 +200,21 @@ def _load_cell(cfg: ModelConfig, p: LoadCell, ctx: Context) -> ModelConfig:
                           f"open a new episode to work on {p.preset}")
     return cfg.model_copy(update={
         "cell": p.cell, "preset": p.preset or cfg.preset, "netlist_id": p.netlist_id,
-        "pinned": {}})
+        "pinned": {}, "auto_pinned": []})
+
+
+def _release_auto(cfg: ModelConfig) -> dict:
+    """Drop the pins route_with_placement / resolve_window added for their own solve."""
+    auto = set(cfg.auto_pinned)
+    return {"pinned": {k: v for k, v in cfg.pinned.items() if k not in auto}, "auto_pinned": []}
 
 
 @action("solve_full", 1, "Solve placement and routing together for the current model. Always time-limited. "
-        "Pinned transistors stay pinned (route_with_placement and resolve_window pin them): "
-        "call unfix_instances with names=[] first for a free solve.",
+        "Transistors you pinned (set_hint, fix_instances, enable_mirror) stay pinned; the temporary pins "
+        "of route_with_placement and resolve_window are released first.",
         Solve, solves=True, category="solve")
 def _solve_full(cfg: ModelConfig, p: Solve, ctx: Context) -> ModelConfig:
-    return cfg.model_copy(update={
+    return cfg.model_copy(update={**_release_auto(cfg),
         "enable_routing": True,
         "time_limit": p.time_limit or cfg.time_limit, "seed": cfg.seed if p.seed is None else p.seed})
 
@@ -216,12 +222,12 @@ def _solve_full(cfg: ModelConfig, p: Solve, ctx: Context) -> ModelConfig:
 @action("solve_placement_only", 1, "Solve placement only (routing disabled). Use before route_with_placement to explore routing on a fixed placement.",
         Solve, solves=True, category="solve")
 def _solve_placement(cfg: ModelConfig, p: Solve, ctx: Context) -> ModelConfig:
-    return cfg.model_copy(update={
+    return cfg.model_copy(update={**_release_auto(cfg),
         "enable_routing": False,
         "time_limit": p.time_limit or cfg.time_limit, "seed": cfg.seed if p.seed is None else p.seed})
 
 
-@action("route_with_placement", 1, "Pin every transistor at its position in the latest solution and solve routing again with the current knobs.",
+@action("route_with_placement", 1, "Pin every transistor at its position in the latest solution and solve routing again with the current knobs. The pins hold for this solve only: the next solve_full frees them (use fix_instances to keep some).",
         RouteWithPlacement, solves=True, category="solve")
 def _route_with_placement(cfg: ModelConfig, p: RouteWithPlacement, ctx: Context) -> ModelConfig:
     if ctx.last_res is None:
@@ -232,7 +238,9 @@ def _route_with_placement(cfg: ModelConfig, p: RouteWithPlacement, ctx: Context)
         if not p.keep_flip and len(vals) > 2:
             vals = vals[:2]
         pinned[name] = vals
-    return cfg.model_copy(update={"pinned": pinned, "enable_routing": True,
+    mine = {k: v for k, v in cfg.pinned.items() if k not in set(cfg.auto_pinned)}
+    return cfg.model_copy(update={"pinned": {**pinned, **mine},
+                                  "auto_pinned": sorted(set(pinned) - set(mine)), "enable_routing": True,
                                   "time_limit": p.time_limit or cfg.time_limit})
 
 
@@ -248,7 +256,9 @@ def _resolve_window(cfg: ModelConfig, p: ResolveWindow, ctx: Context) -> ModelCo
         raise ActionError("the window contains no transistor")
     outside = [t["name"] for t in ctx.last_layout["placement"] if t["name"] not in inside]
     pinned = {e[0]: e[1:] for e in placement_injection(ctx.last_res, ctx.last_var, names=outside)}
-    return cfg.model_copy(update={"pinned": pinned, "enable_routing": True,
+    mine = {k: v for k, v in cfg.pinned.items() if k not in set(cfg.auto_pinned) and k not in inside}
+    return cfg.model_copy(update={"pinned": {**pinned, **mine},
+                                  "auto_pinned": sorted(set(pinned) - set(mine)), "enable_routing": True,
                                   "time_limit": p.time_limit or cfg.time_limit})
 
 
@@ -262,7 +272,8 @@ def _set_hint(cfg: ModelConfig, p: SetHint, ctx: Context) -> ModelConfig:
             if pin.flip is not None:
                 vals.append(pin.flip)
         pinned[pin.name] = vals
-    return cfg.model_copy(update={"pinned": pinned})
+    return cfg.model_copy(update={"pinned": pinned,
+                                  "auto_pinned": [n for n in cfg.auto_pinned if n not in pinned]})
 
 
 @action("fix_instances", 1, "Fix transistors at their position in the latest solution.", FixInstances)
@@ -273,17 +284,19 @@ def _fix(cfg: ModelConfig, p: FixInstances, ctx: Context) -> ModelConfig:
     missing = sorted(set(p.names) - set(found))
     if missing:
         raise ActionError(f"not in the latest placement: {missing}")
-    return cfg.model_copy(update={"pinned": {**cfg.pinned, **found}})
+    return cfg.model_copy(update={"pinned": {**cfg.pinned, **found},
+                                  "auto_pinned": [n for n in cfg.auto_pinned if n not in found]})
 
 
 @action("unfix_instances", 1, "Release pinned transistors (all of them when names is empty).", UnfixInstances)
 def _unfix(cfg: ModelConfig, p: UnfixInstances, ctx: Context) -> ModelConfig:
     if not p.names:
-        return cfg.model_copy(update={"pinned": {}})
+        return cfg.model_copy(update={"pinned": {}, "auto_pinned": []})
     unknown = sorted(set(p.names) - set(cfg.pinned))
     if unknown:
         raise ActionError(f"not pinned: {unknown}; pinned now: {sorted(cfg.pinned)} (names=[] releases all)")
-    return cfg.model_copy(update={"pinned": {k: v for k, v in cfg.pinned.items() if k not in p.names}})
+    return cfg.model_copy(update={"pinned": {k: v for k, v in cfg.pinned.items() if k not in p.names},
+                                  "auto_pinned": [n for n in cfg.auto_pinned if n not in p.names]})
 
 
 @action("enable_mirror", 1, "Set or free the mirror (flip) state of transistors. Pins x from the latest solution when not already pinned.", EnableMirror)
@@ -300,7 +313,8 @@ def _mirror(cfg: ModelConfig, p: EnableMirror, ctx: Context) -> ModelConfig:
         if p.flip is not None:
             vals.append(p.flip)
         pinned[name] = vals
-    return cfg.model_copy(update={"pinned": pinned})
+    return cfg.model_copy(update={"pinned": pinned,
+                                  "auto_pinned": [n for n in cfg.auto_pinned if n not in p.names]})
 
 
 @action("enable_dummy_slots", 1, "Allow up to `count` diffusion breaks (dummy slots), which can open routing channels at the cost of width.", DummySlots)

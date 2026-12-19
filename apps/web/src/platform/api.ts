@@ -91,6 +91,7 @@ export interface Layout {
   objective: number | null; placement: Placement[]; pins: string[]
   segments: { net: string; a: [number, number, number]; b: [number, number, number] }[]
   tech: Record<string, number | string>; metrics: Record<string, unknown>
+  layer_names?: string[]
 }
 export interface EpisodeState {
   config: ModelConfig; last_result: (StepResult & { seq: number; event_id: number; action: string }) | null

@@ -37,6 +37,28 @@ from cellgen_platform.db import Database, dumps, loads, now
 
 AUTO_START = "<!-- auto:start (regenerated; edit outside this block) -->"
 AUTO_END = "<!-- auto:end -->"
+
+RESOURCE_POOR_PAGE = """# Pattern: INFEASIBLE on a resource-poor process
+
+## Symptoms
+
+solve_full returns INFEASIBLE on a process with fewer tracks than usual (a 3T row map, closed M0, M1 or
+M2 tracks via `blocked_tracks`), while the same cell routes on the roomier process.
+
+## What you may change
+
+The process is fixed for the episode: no extra tracks, no pitch or gear-ratio change, and loosening a rule
+fails the verifier. What remains is placement and width.
+
+## Ladder (measured on FinFET 3T and 3T with every third M1 closed)
+
+1. Placement first: enable_mirror, then fix_instances / set_hint to try another order. Cheap; no width cost.
+2. enable_dummy_slots count 2, then solve_full. On FinFET_3T_SH this rescued AOI21 and OAI22 at about
+   +44-57% width.
+3. enable_dummy_slots count 4, then solve_full. Sometimes cheaper than 2 (3T + M1C3: AOI21 9076 -> 9028,
+   OAI22 11092 -> 11036): the solver gets more freedom to place the breaks. Compare scores, keep the lower.
+4. Nothing after 4: finish as abandoned. Do not relax a rule to get a layout; it will not verify.
+"""
 SOLVED = {"OPTIMAL", "FEASIBLE"}
 
 
@@ -136,6 +158,7 @@ class Knowledge:
                           "* [patterns/](patterns/) -- problem patterns: symptoms, how to recognise, causes\n"
                           "* [cases/](cases/) -- representative episodes\n"
                           "* playbook -- strategy entries with counts (in the database, see the Knowledge tab)\n")
+        self._ensure_page("patterns/resource-poor-process.md", RESOURCE_POOR_PAGE)
         self._rules_meta = {r["id"]: r for r in rules}
         self.refresh_pages()
         self.reindex()

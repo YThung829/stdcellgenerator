@@ -52,7 +52,12 @@ How to work:
 5. Prefer strategies the playbook marks as verified. Avoid entries marked AVOID.
    New rules are composed, never coded: compose_block takes a constraint-algebra spec (read the page
    algebra/README via query_knowledge first). An invalid spec is refused before solving.
-6. When you cannot improve further, or after a few non-improving tries, call finish with an honest outcome.
+6. The process is fixed: you cannot add tracks or change pitch. If the cell is INFEASIBLE on this process,
+   try placement first (enable_mirror, fix_instances, set_hint), then enable_dummy_slots count 2, solve,
+   then count 4, solve, and keep whichever verified layout scores lower. Dummies widen the cell, so only use
+   them when placement alone cannot route it. If nothing routes after count 4, finish as abandoned.
+7. relax_rule is a probe, not a fix: a relaxed rule fails the verifier. Restore it (undo) before you finish.
+8. When you cannot improve further, or after a few non-improving tries, call finish with an honest outcome.
 Keep reasoning short. Call one tool at a time."""
 
 

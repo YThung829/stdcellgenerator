@@ -116,9 +116,9 @@ export interface Job {
   summary: Record<string, unknown>
 }
 export interface PlaybookEntry {
-  id: string; condition: string; condition_text: string[]; action: string; advice: string
+  id: string; kind: 'action' | 'insight'; condition: string; condition_text: string[]; action: string | null; advice: string
   helpful: number; harmful: number; neutral: number; success_rate: number | null; status: string
-  evidence: { episode: string; seq: number; verdict: string }[]; lint_note: string; source: string
+  evidence: { episode: string; seq: number | null; verdict: string; source?: string }[]; lint_note: string; source: string
   applies_to: Record<string, string>; updated_at: number
 }
 export interface CellInfo { cell: string; transistors?: number; nets?: number; pins?: number }

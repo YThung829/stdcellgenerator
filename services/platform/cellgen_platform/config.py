@@ -35,6 +35,8 @@ class Settings:
     # The LLM reflector costs a model call per episode; off by default so the
     # knowledge loop never competes with other GPU work unless asked to.
     llm_reflector: bool = field(default_factory=lambda: _env("LLM_REFLECTOR", "0") == "1")
+    # ACE: one reflection round under-extracts, many degrade.
+    reflector_rounds: int = field(default_factory=lambda: int(_env("REFLECTOR_ROUNDS", "2")))
     default_time_limit: int = field(default_factory=lambda: int(_env("DEFAULT_TIME_LIMIT", "60")))
     default_seed: int = field(default_factory=lambda: int(_env("DEFAULT_SEED", "32")))
     # Explicit brain: a strategy needs this many helpful observations before

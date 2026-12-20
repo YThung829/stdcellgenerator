@@ -52,7 +52,8 @@ class Platform:
             drc_deck=settings.drc_deck)
         llm = self.chat_client().complete if settings.llm_reflector else None
         self.knowledge = Knowledge(self.db, settings.wiki_dir, threshold=settings.playbook_threshold,
-                                   engine_version=self.engine_version, llm=llm)
+                                   engine_version=self.engine_version, llm=llm,
+                                   reflector_rounds=settings.reflector_rounds)
         self.predictor = EffectPredictor(self.db, settings.models_dir, settings.predictor_min_samples)
         self.agents = AgentManager()
         self.jobs = JobManager()

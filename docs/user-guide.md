@@ -325,10 +325,39 @@ ollama pull qwen3:8b
 |---|---|
 | **檢索** | 一個搜尋框同時查規則、積木、wiki 頁、playbook 條目。agent 用的是同一個查詢（`query_knowledge`）。關鍵字至少三個字元。 |
 | **Playbook** | 策略條目：動作與條件、有效／有害／無效次數、狀態。點一條看證據（最近 20 筆 episode），也可以改寫建議，或手動設為候選／已驗證／避免／停用。計數由系統維護，人不能改。有效次數達門檻（預設 3）才會從「候選」升為「已驗證」，只有已驗證的會進入 agent 的 context。 |
+| **洞見（Playbook 裡標「洞見」）** | 反思器整理出的文字教訓，例如「中型 cell 有熱點時，先改擺放再調 via 成本」。產生方式見下方 9.1。新洞見一律從「候選」開始，agent 會看到它標成 UNPROVEN；之後 agent 用了它、而且驗證器認可結果，才會累積有效次數並升級。 |
 | **規則與積木** | 引擎 built-in、沙盒匯出的 artifact、代數積木，每條一頁：做什麼、掛在哪個階段、哪些 episode 停用過、停用後結果如何。 |
 | **Wiki** | markdown 頁，人可以編輯。頁面裡標成 auto 的區塊由系統重算，儲存時會保留系統版本；其他內容歸你。 |
 | **案例** | 每個結束的 episode 存成一筆：狀態向量、做了什麼、改善多少。agent 依相似度取用。 |
 | **模型缺口** | 驗證器抓到、但 CP-SAT 模型沒擋住的違規。有缺口時，帶著它回開發區補一個積木。 |
+
+### 9.1 反思與整理（ACE 流程）
+
+顯式大腦照 ACE（Agentic Context Engineering，ICLR 2026）的做法更新，分四步：
+
+1. **產生者**：操作 episode 的人或 agent。agent 的簡報裡每條策略都帶編號（`[pb-0007]`、`[in-0003]`），系統從對話記錄知道它看過哪幾條。
+2. **反思器**（地端模型）：讀整個 episode 的步驟、分數、驗證結果，寫出錯在哪、根因、正確做法、一條可重用的教訓，並把看過的每條策略標成有幫助、有害或無關。可以自己再修一輪（預設 2 輪，`CELLGEN_REFLECTOR_ROUNDS`）。
+3. **整理器**（地端模型）：把教訓變成增量操作。只允許「新增一條洞見」，不准改寫既有條目；條件只能從固定的狀態詞彙裡挑。
+4. **合併**（純程式，不用模型）：檢查格式；同條件下內容和既有洞見太像（字元三連字相似度 ≥ 0.8）就併進舊的，不新增；標記換成計數。
+
+兩道防線避免模型的意見蓋過事實：
+
+* 模型說「有幫助」，只有在那個 episode 真的有驗證通過的結果時才算數；被擋下的標記記在 `playbook_log`。
+* 新洞見從「候選」開始，要靠真實 episode 的計數才會升級。
+
+洞見超過 150 條時會自動精簡：合併近似重複、停用沒有任何有效紀錄的舊候選。手動觸發：
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8000/api/platform/knowledge/refine
+```
+
+離線多輪反思（對所有已結束的 train episode 跑；同一個 episode 的標記只在第一次反思時計數，之後幾輪只會新增或合併洞見）：
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8000/api/platform/knowledge/reflect -ContentType application/json -Body '{"epochs": 2}'
+```
+
+反思器預設關閉，啟動 API 前設 `CELLGEN_LLM_REFLECTOR=1` 才會跑。qwen3:8b 每個 episode 約 30 秒。測試集（test split）的 episode 不會被反思，免得大腦背到考卷。
 
 ## 10. 訓練與評估（隱式大腦與 RL 迴圈）
 
@@ -499,7 +528,8 @@ Episodes → 選一筆 → 重播並比對。
 | `CELLGEN_LLM_BASE_URL` | `http://localhost:11434/v1` | 模型端點。指向本機 Ollama 時平台會改走原生 `/api/chat`，以便設定 context 長度 |
 | `CELLGEN_AGENT_MODEL` | `qwen3:8b` | 地端 agent 的模型 |
 | `CELLGEN_LLM_NUM_CTX` | `16384` | 呼叫 Ollama 時的 context 長度。低於約 8k 時 system prompt 會被悄悄截掉 |
-| `CELLGEN_LLM_REFLECTOR` | `0` | `1`：episode 結束後用 LLM 萃取教訓（會用 GPU） |
+| `CELLGEN_LLM_REFLECTOR` | `0` | `1`：episode 結束後跑 ACE 反思器與整理器（會用 GPU，見 9.1） |
+| `CELLGEN_REFLECTOR_ROUNDS` | `2` | 反思器自我修正的最多輪數 |
 | `CELLGEN_DEFAULT_TIME_LIMIT` | `60` | 每次求解秒數上限 |
 | `CELLGEN_DEFAULT_SEED` | `32` | 求解 seed |
 | `CELLGEN_PLAYBOOK_THRESHOLD` | `3` | 策略升為已驗證需要的有效次數 |

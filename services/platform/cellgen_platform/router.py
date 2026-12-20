@@ -355,6 +355,29 @@ def lint(request: Request):
     return p.knowledge.lint(p.service)
 
 
+class ReflectBody(BaseModel):
+    epochs: int = 1
+    limit: int | None = None
+
+
+@router.post("/knowledge/reflect")
+def reflect_offline(body: ReflectBody, request: Request):
+    """ACE offline adaptation over closed train episodes (needs LLM_REFLECTOR=1)."""
+    p = P(request)
+    if p.knowledge.llm is None:
+        raise HTTPException(409, "the reflector model is off; start the API with LLM_REFLECTOR=1")
+    return _call(p.knowledge.reflect_offline, p.service, epochs=body.epochs, limit=body.limit)
+
+
+@router.post("/knowledge/refine")
+def refine(request: Request):
+    """Grow-and-refine now: merge near-duplicate insights, retire dead weight over the cap."""
+    p = P(request)
+    out = p.knowledge.refine(force=True)
+    p.knowledge.reindex()
+    return out
+
+
 @router.post("/knowledge/ingest/{episode_id}")
 def ingest(episode_id: str, request: Request):
     p = P(request)

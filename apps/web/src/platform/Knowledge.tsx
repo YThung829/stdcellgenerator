@@ -102,7 +102,9 @@ function Playbook() {
                 return (
                   <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850/70 ${sel?.id === e.id ? 'bg-accent/[0.08]' : ''}`}>
                     <td className="max-w-0 px-3 py-2">
-                      <div className="truncate font-mono text-ink-100" title={e.action}>{e.action}</div>
+                      {e.kind === 'insight'
+                        ? <div className="truncate text-ink-100" title={e.advice}><span className="mr-1.5 rounded bg-accent/15 px-1 text-[11px] text-accent">洞見</span>{e.advice}</div>
+                        : <div className="truncate font-mono text-ink-100" title={e.action ?? ''}>{e.action}</div>}
                       <div className="truncate text-xs text-ink-500" title={e.condition_text.join('；')}>
                         <span className="font-mono text-ink-600">{e.id}</span> · {e.condition_text.join('；')}
                       </div>
@@ -128,7 +130,9 @@ function Playbook() {
         {sel ? (
           <>
             <div className="text-[13px] text-ink-300">當 <b className="text-ink-100">{sel.condition_text.join('、')}</b></div>
-            <div className="font-mono text-[13px] text-ink-100">{sel.action}</div>
+            {sel.kind === 'insight'
+              ? <div className="text-xs text-ink-400">反思器整理出的洞見（{sel.source}）。計數來自 agent 用了它之後、驗證器認可的結果。</div>
+              : <div className="font-mono text-[13px] text-ink-100">{sel.action}</div>}
             <div>
               <div className="mb-1 text-xs text-ink-400">建議（人可以改寫；計數由系統維護）</div>
               <textarea className={`${inputCls} h-20`} value={advice} onChange={(e) => setAdvice(e.target.value)} />

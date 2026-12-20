@@ -33,6 +33,7 @@ from loguru import logger
 
 from cellgen_platform import actions as A
 from cellgen_platform import features as F
+from cellgen_platform import reflection as R
 from cellgen_platform.db import Database, dumps, loads, now
 
 AUTO_START = "<!-- auto:start (regenerated; edit outside this block) -->"
@@ -128,12 +129,17 @@ def classify(delta: dict, verifier: dict) -> str:
 
 class Knowledge:
     def __init__(self, db: Database, wiki_dir: Path, *, threshold: int = 3,
-                 engine_version: str = "unknown", llm=None):
+                 engine_version: str = "unknown", llm=None, reflector_rounds: int = 2,
+                 max_insights: int = 150, dedup_threshold: float = 0.8, similarity=None):
         self.db = db
         self.wiki_dir = Path(wiki_dir)
         self.threshold = threshold
         self.engine_version = engine_version
-        self.llm = llm  # optional callable(prompt) -> str for the LLM reflector
+        self.llm = llm  # optional callable(prompt) -> str: the ACE Reflector and Curator
+        self.reflector_rounds = max(1, reflector_rounds)
+        self.max_insights = max_insights
+        self.dedup_threshold = dedup_threshold
+        self.similarity = similarity or R.similarity
 
     # ------------------------------------------------------------ bootstrap
     def bootstrap(self, rules: list[dict], blocks: list[dict]) -> None:
@@ -215,12 +221,13 @@ class Knowledge:
         self._record_case(ep, service)
         self.refresh_pages()
         self.reindex()
+        out = {"episode": episode_id, "ops": dict(ops)}
         if self.llm is not None:
             try:
-                self._llm_reflect(ep)
+                out["reflection"] = self.reflect(ep)
             except Exception:
-                logger.exception("LLM reflector failed")
-        return {"episode": episode_id, "ops": dict(ops)}
+                logger.exception("ACE reflector failed")
+        return out
 
     def _observe(self, before: dict, ev: dict, verdict: str, episode_id: str, pending_from=None) -> dict:
         """COUNT on the matching entry, or ADD a candidate. Never rewrites text."""
@@ -244,13 +251,7 @@ class Knowledge:
             op = "add"
         else:
             op = "count"
-        column = {"helpful": "helpful", "harmful": "harmful"}.get(verdict, "neutral")
-        evidence = loads(row["evidence"], [])
-        evidence.append({"episode": episode_id, "seq": ev["seq"], "verdict": verdict})
-        self.db.execute(f"UPDATE playbook SET {column}={column}+1, evidence=?, updated_at=? WHERE id=?",
-                        (dumps(evidence[-200:]), now(), row["id"]))
-        self._log(row["id"], "COUNT", {"verdict": verdict, "seq": ev["seq"]}, episode_id)
-        self._promote(row["id"])
+        self._count(row["id"], verdict, episode_id, ev["seq"])
         return {"id": row["id"], "op": op}
 
     @staticmethod
@@ -282,9 +283,10 @@ class Knowledge:
             self.db.execute("UPDATE playbook SET status=? WHERE id=?", (new, pid))
             self._log(pid, "STATUS", {"from": r["status"], "to": new}, None)
 
-    def _next_id(self) -> str:
-        n = self.db.one("SELECT COUNT(*) AS n FROM playbook")["n"]
-        return f"pb-{n + 1:04d}"
+    def _next_id(self, prefix: str = "pb") -> str:
+        ids = [r["id"] for r in self.db.query("SELECT id FROM playbook WHERE id LIKE ?", (f"{prefix}-%",))]
+        n = max((int(i.split("-")[1]) for i in ids if i.split("-")[1].isdigit()), default=0)
+        return f"{prefix}-{n + 1:04d}"
 
     def _log(self, pid, op, detail, episode_id):
         self.db.execute("INSERT INTO playbook_log (ts, entry_id, op, detail, episode_id) VALUES (?,?,?,?,?)",
@@ -308,20 +310,181 @@ class Knowledge:
             (ep["id"], now(), st["config"]["cell"], st["config"]["preset"], dumps(st["vector"]),
              st["summary"], dumps(acts), ep["status"], improvement))
 
-    def _llm_reflect(self, ep: dict) -> None:
-        steps = "\n".join(
-            f"- {e['action']} {json.dumps(e['params'], ensure_ascii=False)} -> "
-            f"{(e.get('result') or {}).get('status', '')} obj={(e.get('result') or {}).get('objective')}"
-            for e in ep["events"] if e["kind"] == "action")
-        prompt = ("You are the reflector of a layout-routing knowledge base. From this episode, state at most "
-                  "two lessons as 'When <condition>, <action> because <reason>'. Be specific with numbers. "
-                  f"If there is no lesson, answer NONE.\n\nTask: {ep['task']}\nOutcome: {ep['status']}\n"
-                  f"State: {ep['state']['summary']}\nSteps:\n{steps}")
-        text = (self.llm(prompt) or "").strip()
-        if not text or text.upper().startswith("NONE"):
-            return
-        rel = f"patterns/lessons-{ep['id']}.md"
-        self._ensure_page(rel, f"# Lessons from {ep['id']} (LLM reflector, unreviewed)\n\n{text}\n")
+    # ----------------------------------------------- ACE reflector / curator
+    def reflect(self, ep: dict, *, count_tags: bool | None = None) -> dict:
+        """Reflector -> Curator -> deterministic merge on one finished episode.
+
+        ``count_tags`` defaults to "only the first time this episode is
+        reflected", so offline epochs can add insights again without counting
+        the same evidence twice.
+        """
+        if self.llm is None:
+            return {"skipped": "no reflector model"}
+        eid = ep["id"]
+        if count_tags is None:
+            count_tags = self.db.one("SELECT id FROM playbook_log WHERE op='REFLECTED' AND episode_id=?",
+                                     (eid,)) is None
+        evidence = R.episode_evidence(ep)
+        shown = [r for r in (self.db.one("SELECT * FROM playbook WHERE id=?", (pid,))
+                             for pid in R.shown_bullet_ids(ep.get("messages") or [])) if r]
+        bullets = "\n".join(f"[{r['id']}] ({r['status']}) when {r['condition'] or 'any state'}: "
+                            f"{r['advice']}" for r in shown) or "(none)"
+        st = ep.get("state") or {}
+        original = R.REFLECTOR_PROMPT.format(
+            task=ep.get("task") or "", outcome=ep.get("status"), summary=ep.get("summary") or "",
+            state=st.get("summary") or "", preset=(st.get("config") or {}).get("preset", ""),
+            steps=R.episode_trace(ep), bullets=bullets)
+        reflection, rounds = R.parse_json(self.llm(original)), 1
+        while reflection is not None and rounds < self.reflector_rounds:
+            better = R.parse_json(self.llm(R.REFINE_PROMPT.format(
+                previous=json.dumps(reflection, ensure_ascii=False), original=original)))
+            rounds += 1
+            if better is None or better == reflection:
+                break
+            reflection = better
+        if reflection is None:
+            self._log("-", "REFLECTED", {"rounds": rounds, "error": "reflector returned no JSON"}, eid)
+            return {"rounds": rounds, "error": "reflector returned no JSON"}
+
+        tagged, ignored = [], []
+        shown_ids = {r["id"] for r in shown}
+        for t in reflection.get("bullet_tags") or []:
+            pid, tag = (t or {}).get("id"), (t or {}).get("tag")
+            if pid not in shown_ids or tag not in R.TAGS:
+                continue
+            if not R.admissible(tag, evidence):
+                ignored.append({"id": pid, "tag": tag, "why": "not backed by the verifier"})
+                continue
+            if count_tags:
+                self._count(pid, tag, eid, None, source="reflector")
+            tagged.append({"id": pid, "tag": tag})
+
+        added, merged = [], []
+        insight = str(reflection.get("key_insight") or "").strip()
+        if insight and insight.lower() not in ("none", "n/a"):
+            ops = self._curate(reflection, ep)
+            for op in ops:
+                res = self._add_insight(op["conditions"], op["content"], eid)
+                (added if res["op"] == "add" else merged).append(res["id"])
+        self._log("-", "REFLECTED", {"rounds": rounds, "tagged": tagged, "ignored": ignored,
+                                     "added": added, "merged": merged}, eid)
+        if added:
+            self.refine()
+            self.reindex()
+        return {"rounds": rounds, "tagged": tagged, "ignored": ignored, "added": added, "merged": merged}
+
+    def _curate(self, reflection: dict, ep: dict) -> list[dict]:
+        st = ep.get("state") or {}
+        tags = condition_tags(st.get("features") or {})
+        related = [r for r in self.db.query("SELECT * FROM playbook WHERE status != 'retired'")
+                   if set(loads(r["conditions"], [])) & set(tags) or not loads(r["conditions"], [])][:20]
+        existing = "\n".join(f"[{r['id']}] when {r['condition'] or 'any state'}: {r['advice']}"
+                             for r in related) or "(none)"
+        vocab = "\n".join(f"  {k}: {v}" for k, v in TAG_TEXT.items())
+        reply = R.parse_json(self.llm(R.CURATOR_PROMPT.format(
+            vocabulary=vocab, reflection=json.dumps(reflection, ensure_ascii=False), existing=existing)))
+        ops = []
+        for op in (reply or {}).get("operations") or []:
+            if not isinstance(op, dict) or op.get("type") != "ADD":
+                continue
+            content = re.sub(r"\s+", " ", str(op.get("content") or "")).strip()[:300]
+            conds = [c for c in op.get("conditions") or [] if c in TAG_TEXT]
+            if len(content) < 12:
+                continue
+            ops.append({"conditions": sorted(set(conds)), "content": content})
+        return ops[:2]
+
+    def _add_insight(self, conditions: list[str], content: str, episode_id: str | None) -> dict:
+        """Append an insight, unless one under the same condition already says it."""
+        ckey = " & ".join(conditions)
+        for r in self.db.query("SELECT * FROM playbook WHERE action IS NULL AND condition=? AND status != 'retired'",
+                               (ckey,)):
+            if self.similarity(r["advice"], content) >= self.dedup_threshold:
+                self._log(r["id"], "DEDUP", {"content": content}, episode_id)
+                return {"id": r["id"], "op": "merge"}
+        pid = self._next_id("in")
+        self.db.execute(
+            "INSERT INTO playbook (id, created_at, updated_at, condition, advice, action, conditions,"
+            " evidence, applies_to, source) VALUES (?,?,?,?,?,NULL,?,?,?,?)",
+            (pid, now(), now(), ckey, content, dumps(conditions), dumps([]),
+             dumps({"engine": self.engine_version}), "curator"))
+        self._log(pid, "ADD", {"condition": ckey, "content": content, "by": "curator"}, episode_id)
+        return {"id": pid, "op": "add"}
+
+    def _count(self, pid: str, verdict: str, episode_id: str, seq, source: str = "solve") -> None:
+        row = self.db.one("SELECT * FROM playbook WHERE id=?", (pid,))
+        column = {"helpful": "helpful", "harmful": "harmful"}.get(verdict, "neutral")
+        evidence = loads(row["evidence"], [])
+        evidence.append({"episode": episode_id, "seq": seq, "verdict": verdict, "source": source})
+        self.db.execute(f"UPDATE playbook SET {column}={column}+1, evidence=?, updated_at=? WHERE id=?",
+                        (dumps(evidence[-200:]), now(), pid))
+        self._log(pid, "COUNT", {"verdict": verdict, "seq": seq, "source": source}, episode_id)
+        self._promote(pid)
+
+    def refine(self, force: bool = False) -> dict:
+        """ACE grow-and-refine, lazy: merge near-duplicates and retire dead weight
+        once the insights pass ``max_insights`` (or when forced)."""
+        live = self.db.query("SELECT * FROM playbook WHERE action IS NULL AND status != 'retired' ORDER BY id")
+        if not force and len(live) <= self.max_insights:
+            return {"merged": [], "retired": []}
+        merged, retired = [], []
+        gone: set[str] = set()
+        for i, a in enumerate(live):
+            if a["id"] in gone:
+                continue
+            for b in live[i + 1:]:
+                if b["id"] in gone or a["condition"] != b["condition"]:
+                    continue
+                if self.similarity(a["advice"], b["advice"]) >= self.dedup_threshold:
+                    keep, drop = (a, b) if (a["helpful"] + a["harmful"]) >= (b["helpful"] + b["harmful"]) else (b, a)
+                    ev = loads(keep["evidence"], []) + loads(drop["evidence"], [])
+                    self.db.execute(
+                        "UPDATE playbook SET helpful=helpful+?, harmful=harmful+?, neutral=neutral+?, evidence=?,"
+                        " updated_at=? WHERE id=?",
+                        (drop["helpful"], drop["harmful"], drop["neutral"], dumps(ev[-200:]), now(), keep["id"]))
+                    self.db.execute("UPDATE playbook SET status='retired', updated_at=? WHERE id=?", (now(), drop["id"]))
+                    self._log(drop["id"], "MERGE", {"into": keep["id"]}, None)
+                    self._promote(keep["id"])
+                    gone.add(drop["id"])
+                    merged.append({"from": drop["id"], "into": keep["id"]})
+                    if drop is a:
+                        break
+        live = [r for r in self.db.query("SELECT * FROM playbook WHERE action IS NULL AND status != 'retired'"
+                                         " ORDER BY id")]
+        # Beyond the cap, the oldest unproven insights with no helpful evidence go first.
+        excess = len(live) - self.max_insights
+        if excess > 0:
+            stale = sorted((r for r in live if r["status"] in ("candidate", "avoid") and r["helpful"] == 0),
+                           key=lambda r: (r["status"] != "avoid", r["updated_at"]))
+            for r in stale[:excess]:
+                self.db.execute("UPDATE playbook SET status='retired', updated_at=? WHERE id=?", (now(), r["id"]))
+                self._log(r["id"], "RETIRE", {"why": "low utility, over the size cap"}, None)
+                retired.append(r["id"])
+        return {"merged": merged, "retired": retired}
+
+    def reflect_offline(self, service, *, epochs: int = 1, limit: int | None = None) -> dict:
+        """ACE offline adaptation: reflect over closed train episodes, several passes.
+
+        Tags are counted only on an episode's first reflection; later epochs can
+        only add or merge insights."""
+        if self.llm is None:
+            return {"skipped": "no reflector model"}
+        rows = self.db.query("SELECT id FROM episodes WHERE status != 'open' AND split = 'train'"
+                             " AND tags NOT LIKE '%replay%' ORDER BY created_at")
+        if limit:
+            rows = rows[-limit:]
+        totals = Counter()
+        for _ in range(max(1, epochs)):
+            for row in rows:
+                out = self.reflect(service.episode(row["id"], full=True))
+                totals["episodes"] += 1
+                totals["added"] += len(out.get("added", []))
+                totals["merged"] += len(out.get("merged", []))
+                totals["tagged"] += len(out.get("tagged", []))
+                totals["errors"] += "error" in out
+        self.refine(force=True)
+        self.reindex()
+        return dict(totals)
 
     # ----------------------------------------------------------------- pages
     def refresh_pages(self) -> None:
@@ -375,7 +538,7 @@ class Knowledge:
             for e in db.query("SELECT * FROM playbook"):
                 cond_text = " ; ".join(TAG_TEXT.get(t, t) for t in loads(e["conditions"], []))
                 db.execute("INSERT INTO knowledge_fts (doc_id, kind, title, body) VALUES (?,?,?,?)",
-                           (e["id"], "playbook", f"[{e['id']}] {e['action']}",
+                           (e["id"], "playbook", f"[{e['id']}] {e['action'] or 'insight'}",
                             f"{e['condition']} {cond_text} -> {e['advice']} "
                             f"helpful {e['helpful']} harmful {e['harmful']} {e['status']}"))
 
@@ -452,9 +615,17 @@ class Knowledge:
             lines.append("Playbook (verified strategies for this condition):")
             for e in pb:
                 verb = "AVOID" if e["status"] == "avoid" else "DO"
-                lines.append(f"  [{e['id']}] {verb} {e['action']} -- helped {e['helpful']}x, hurt {e['harmful']}x")
+                what = e["action"] or e["advice"]
+                lines.append(f"  [{e['id']}] {verb} {what} -- helped {e['helpful']}x, hurt {e['harmful']}x")
         else:
             lines.append("Playbook: no verified strategy for this condition yet; explore.")
+        # A new insight is unproven until episodes that used it verify better
+        # layouts; show a couple so they can earn (or lose) that evidence.
+        shown = {e["id"] for e in pb}
+        fresh = [e for e in self.matching_playbook(tags, limit + 4, include_candidates=True)
+                 if e["kind"] == "insight" and e["status"] == "candidate" and e["id"] not in shown][:2]
+        for e in fresh:
+            lines.append(f"  [{e['id']}] UNPROVEN insight: {e['advice']}")
         cases = self.similar_cases(state.get("vector"), 2)
         for c in cases:
             lines.append(f"Similar case {c['episode_id']} ({c['cell']}, {c['outcome']}, improvement "
@@ -486,7 +657,7 @@ class Knowledge:
                 if ev.get("config_after"):
                     cfg = ev["config_after"]
         flagged = []
-        for e in self.db.query("SELECT * FROM playbook"):
+        for e in self.db.query("SELECT * FROM playbook WHERE action IS NOT NULL"):
             c = recount.get((e["condition"], e["action"]), Counter())
             notes = []
             if (c["helpful"], c["harmful"]) != (e["helpful"], e["harmful"]):
@@ -550,7 +721,7 @@ class Knowledge:
 def _pb_view(r: dict) -> dict:
     tags = loads(r["conditions"], [])
     total = r["helpful"] + r["harmful"] + r["neutral"]
-    return {"id": r["id"], "condition": r["condition"],
+    return {"id": r["id"], "kind": "action" if r["action"] else "insight", "condition": r["condition"],
             "condition_text": [TAG_TEXT.get(t, t) for t in tags], "action": r["action"],
             "advice": r["advice"], "helpful": r["helpful"], "harmful": r["harmful"], "neutral": r["neutral"],
             "success_rate": round((r["helpful"]) / total, 3) if total else None,

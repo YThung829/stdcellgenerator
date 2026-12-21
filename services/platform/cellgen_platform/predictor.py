@@ -56,7 +56,8 @@ def encode_action(chain: list[tuple[str, dict]]) -> list[float]:
 def build_samples(service) -> list[dict]:
     """(before-vector, action chain, outcome) for every non-baseline solve."""
     samples = []
-    for row in service.db.query("SELECT id FROM episodes WHERE tags NOT LIKE '%replay%'"):
+    # The test split is the judge: it must never become training data (SPEC invariant 2).
+    for row in service.db.query("SELECT id FROM episodes WHERE tags NOT LIKE '%replay%' AND split != 'test'"):
         ep = service.episode(row["id"], full=True)
         cfg = ep["initial_config"]
         netlist = service._netlist_stats(cfg)

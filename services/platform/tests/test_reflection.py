@@ -153,3 +153,34 @@ def test_lint_ignores_insights(svc, platform):
     k = platform.knowledge
     k._add_insight(["size:small"], INSIGHT, None)
     assert k.lint(svc)["flagged"] == []
+
+
+def test_ungated_ablation_counts_unbacked_tags_and_insights_go_live(svc, platform):
+    """Experiment 1's ACE-style variant: the same reflections, no verifier gate."""
+    k = platform.knowledge
+    k.gated = False
+    k.llm = ScriptedModel(_reflection(), [{"type": "ADD", "conditions": ["size:small"], "content": INSIGHT}])
+    _episode_with_bullet(svc, platform)
+    ins = next(e for e in k.playbook() if e["kind"] == "insight")
+    assert ins["status"] == "active"                              # live without evidence
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    ctx = k.context_for_agent(svc.state(eid))
+    assert f"[{ins['id']}] DO" in ctx and "UNPROVEN" not in ctx   # shown as if verified
+
+    k.llm = ScriptedModel(_reflection([(ins["id"], "helpful")]), [])
+    eid2 = new(svc)
+    svc.record_message(eid2, "user", f"[{ins['id']}] DO it")
+    svc.execute(eid2, "finish", {"outcome": "abandoned"})        # nothing solved, nothing verified
+    assert next(x for x in k.playbook() if x["id"] == ins["id"])["helpful"] == 1
+
+
+def test_predictor_never_trains_on_the_test_split(svc, platform):
+    from cellgen_platform.predictor import build_samples
+    for split in ("train", "test"):
+        eid = new(svc, split=split)
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "finish", {"outcome": "success"})
+    assert build_samples(svc) and all(s["split"] == "train" for s in build_samples(svc))

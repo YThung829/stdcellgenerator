@@ -130,7 +130,8 @@ def classify(delta: dict, verifier: dict) -> str:
 class Knowledge:
     def __init__(self, db: Database, wiki_dir: Path, *, threshold: int = 3,
                  engine_version: str = "unknown", llm=None, reflector_rounds: int = 2,
-                 max_insights: int = 150, dedup_threshold: float = 0.8, similarity=None):
+                 max_insights: int = 150, dedup_threshold: float = 0.8, similarity=None,
+                 gated: bool = True):
         self.db = db
         self.wiki_dir = Path(wiki_dir)
         self.threshold = threshold
@@ -140,6 +141,9 @@ class Knowledge:
         self.max_insights = max_insights
         self.dedup_threshold = dedup_threshold
         self.similarity = similarity or R.similarity
+        # False only for the ACE-style ablation (experiment 1): reflector tags
+        # count without verifier backing and new insights go live at once.
+        self.gated = gated
 
     # ------------------------------------------------------------ bootstrap
     def bootstrap(self, rules: list[dict], blocks: list[dict]) -> None:
@@ -270,7 +274,7 @@ class Knowledge:
         return action_key(ev["action"], ev["params"]), ev["action"]
 
     def _promote(self, pid: str) -> None:
-        r = self.db.one("SELECT helpful, harmful, status FROM playbook WHERE id=?", (pid,))
+        r = self.db.one("SELECT helpful, harmful, status, action FROM playbook WHERE id=?", (pid,))
         if r["status"] in ("retired",):
             return
         if r["helpful"] >= self.threshold and r["helpful"] > r["harmful"]:
@@ -279,6 +283,8 @@ class Knowledge:
             new = "avoid"
         else:
             new = "candidate"
+        if not self.gated and r["action"] is None and new == "candidate":
+            new = "active"  # ungated ablation: an insight is live from the start
         if new != r["status"]:
             self.db.execute("UPDATE playbook SET status=? WHERE id=?", (new, pid))
             self._log(pid, "STATUS", {"from": r["status"], "to": new}, None)
@@ -352,7 +358,7 @@ class Knowledge:
             pid, tag = (t or {}).get("id"), (t or {}).get("tag")
             if pid not in shown_ids or tag not in R.TAGS:
                 continue
-            if not R.admissible(tag, evidence):
+            if self.gated and not R.admissible(tag, evidence):
                 ignored.append({"id": pid, "tag": tag, "why": "not backed by the verifier"})
                 continue
             if count_tags:
@@ -405,9 +411,10 @@ class Knowledge:
         pid = self._next_id("in")
         self.db.execute(
             "INSERT INTO playbook (id, created_at, updated_at, condition, advice, action, conditions,"
-            " evidence, applies_to, source) VALUES (?,?,?,?,?,NULL,?,?,?,?)",
+            " evidence, applies_to, source, status) VALUES (?,?,?,?,?,NULL,?,?,?,?,?)",
             (pid, now(), now(), ckey, content, dumps(conditions), dumps([]),
-             dumps({"engine": self.engine_version}), "curator"))
+             dumps({"engine": self.engine_version}), "curator",
+             "candidate" if self.gated else "active"))
         self._log(pid, "ADD", {"condition": ckey, "content": content, "by": "curator"}, episode_id)
         return {"id": pid, "op": "add"}
 

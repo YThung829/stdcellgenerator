@@ -32,9 +32,18 @@
 |---|---|---|
 | train（第一輪，已有） | AOI21_X1、MUX2_X1、NAND2_X1、NOR2_X1、OAI22_X1 | datagen-20261219，約 40 個 episode |
 | train（第二輪） | NAND3_X1、NOR3_X1、AOI22_X1、OAI21_X1、AND2_X1 | datagen-20261221，Claude 子代理當老師 |
-| test（只當裁判） | AND3_X1、OR3_X1、NOR4_X1、NAND4_X1、XOR2_X1、AND4_X1 | 從未出現在 train |
+| test（只當裁判） | AND3_X1、NOR4_X1、XOR2_X1、AND4_X1、XOR2AOI22_X1、LHQ_X1、AOI22XOR2_X1 | 從未出現在 train |
 
 X2 版本與 X1 拓撲相近，全部不用，避免偷看。
+
+原本的 OR3_X1、NAND4_X1、OR2_X1 在快照檢查時發現有舊的 auto_explore train episode（已進入案例與計數），改用沒被碰過的 cell；順便加入 3 個 16–18 電晶體的大 cell，因為小 cell 幾乎沒有改進空間（見 3.5）。
+
+### 3.5 第二輪資料生成的觀察（2026-12-21）
+
+- 35 個 episode：4T、1M2、0M2、QFET、CFET 上，6–8 電晶體的 cell **第一次 solve_full 就是 OPTIMAL**，老師沒有可改進的地方；1M2、0M2 對這些 cell 甚至與 4T 同分。
+- 3M0 需要 dummy 2 才可行；2M0 上 AOI22、OAI21、NOR3 加到 dummy 4 仍不可行。
+- 結論：小 cell 的 train 資料主要教「何時需要 dummy」，教不出改進品質的招式。改進空間要靠大 cell 與受限製程，這正是篩選步驟存在的理由。
+- 老師回報的平台問題：不可行之前拿不到電晶體名稱與位置，`enable_mirror` 無法使用；QFET／CFET 沒有 LVS、DRC 未設定，「通過驗證」的範圍要在論文中寫清楚。
 
 ### 3.2 製程
 

@@ -45,7 +45,7 @@ ROOT = REPO_ROOT / "data" / "experiments" / "exp1"
 SOURCE = REPO_ROOT / "data" / "platform"
 REPORT = REPO_ROOT / "docs" / "experiments" / "exp1-report.md"
 VARIANTS = ("v0", "v1", "v2")
-TEST_CELLS = ("AND3_X1", "OR3_X1", "NOR4_X1", "NAND4_X1", "XOR2_X1", "AND4_X1")
+TEST_CELLS = ("AND3_X1", "NOR4_X1", "XOR2_X1", "AND4_X1", "XOR2AOI22_X1", "LHQ_X1", "AOI22XOR2_X1")
 PRESETS = ("FinFET_4T_SH", "FinFET_3T_SH", "FinFET_2M0_SH", "FinFET_4T_SH_1M2",
            "FinFET_4T_SH_0M2", "QFET_4T_SH", "CFET_4T_SH")
 TIME_LIMIT = 60
@@ -145,7 +145,12 @@ class CachedLLM:
             self.hits += 1
             return self.cache[key]
         self.misses += 1
-        out = self.complete(prompt)
+        try:
+            out = self.complete(prompt)
+        except Exception as exc:          # a runaway generation times out: skip, do not cache
+            log(f"reflector call failed: {type(exc).__name__}")
+            self.errors = getattr(self, "errors", 0) + 1
+            return ""
         self.cache[key] = out
         self.path.write_text(json.dumps(self.cache), encoding="utf-8")
         return out

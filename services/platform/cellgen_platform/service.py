@@ -301,7 +301,7 @@ class ActionService:
         return {"status": outcome.status, "objective": objective, "solver_objective": outcome.objective,
                 "walltime": outcome.walltime,
                 "metrics": metrics, "delta": delta, "verifier": verdict, "run_id": outcome.run_id,
-                "error": _short_error(outcome.status, outcome.error)}
+                "error": _short_error(outcome.status, outcome.error, cfg)}
 
     def process_options(self, preset: str) -> dict:
         """The engine settings a process (preset) fixes through its CONFIG_OVERRIDES."""
@@ -604,15 +604,24 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _HINTS = {
     "INFEASIBLE": "no layout satisfies the model: free pinned transistors, change placement, or allow dummy "
                   "slots (enable_dummy_slots 2, then 4)",
+    # Said instead once dummies are already allowed: repeating "add dummies"
+    # sent agents up to count 4 again and again on cells it never helped.
+    "INFEASIBLE_DUMMIES": "no layout satisfies the model even with {n} dummy slots allowed: more dummies rarely "
+                          "help past this point. Free pinned transistors, set_hint a different placement, or "
+                          "probe with relax_rule to find the blocking rule; if none of that routes, finish as "
+                          "abandoned and say which rule blocked it.",
     "UNKNOWN": "time limit reached before any solution: raise time_limit or solve in two stages",
 }
 
 
-def _short_error(status: str, error: str | None) -> str:
+def _short_error(status: str, error: str | None, cfg: ModelConfig | None = None) -> str:
     """One readable line for the agent instead of the raw CP-SAT log (the full log stays in the artifacts)."""
     if not error:
         return ""
     clean = _ANSI.sub("", error)
+    dummies = int(((cfg.overrides if cfg is not None else {}) or {}).get("insert_num_db") or 0)
+    if status == "INFEASIBLE" and dummies >= 2:
+        return f"{status}: {_HINTS['INFEASIBLE_DUMMIES'].format(n=dummies)}"
     if status in _HINTS:
         return f"{status}: {_HINTS[status]}"
     lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]

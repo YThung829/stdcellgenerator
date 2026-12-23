@@ -308,7 +308,9 @@ def _mirror(cfg: ModelConfig, p: EnableMirror, ctx: Context) -> ModelConfig:
     for name in p.names:
         vals = list(pinned.get(name) or current.get(name) or [])
         if len(vals) < 2:
-            raise ActionError(f"{name}: no position known; solve first or set_hint it")
+            raise ActionError(f"{name}: no position known yet -- enable_mirror pins a transistor where the "
+                              "latest feasible solution put it, so it needs one. Before the first feasible "
+                              "solve, use set_hint (with a position) or enable_dummy_slots instead.")
         vals = vals[:2]
         if p.flip is not None:
             vals.append(p.flip)

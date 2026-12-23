@@ -166,7 +166,8 @@ def test_ungated_ablation_counts_unbacked_tags_and_insights_go_live(svc, platfor
     eid = new(svc)
     svc.execute(eid, "solve_full", {})
     ctx = k.context_for_agent(svc.state(eid))
-    assert f"[{ins['id']}] DO" in ctx and "UNPROVEN" not in ctx   # shown as if verified
+    # Live, but never labelled VERIFIED: that word is earned by verified solves.
+    assert f"[{ins['id']}] UNPROVEN" in ctx and "VERIFIED" not in ctx
 
     k.llm = ScriptedModel(_reflection([(ins["id"], "helpful")]), [])
     eid2 = new(svc)
@@ -184,3 +185,29 @@ def test_predictor_never_trains_on_the_test_split(svc, platform):
         svc.execute(eid, "solve_full", {})
         svc.execute(eid, "finish", {"outcome": "success"})
     assert build_samples(svc) and all(s["split"] == "train" for s in build_samples(svc))
+
+
+def test_unproven_insights_are_not_crowded_out_by_candidate_actions(svc, platform):
+    """Many candidate action entries used to fill the top-N, so no insight was ever shown."""
+    k = platform.knowledge
+    k.llm = ScriptedModel(_reflection(), [{"type": "ADD", "conditions": [], "content": INSIGHT}])
+    _episode_with_bullet(svc, platform)
+    for i in range(20):
+        k.db.execute("INSERT INTO playbook (id, created_at, updated_at, condition, advice, action, conditions,"
+                     " evidence, applies_to) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (f"pb-9{i:03d}", "t", "t", "", "x", f"solve_full{{\"k\": {i}}}", "[]", "[]", "{}"))
+    eid = new(svc)
+    svc.execute(eid, "solve_full", {})
+    ctx = k.context_for_agent(svc.state(eid))
+    ins = next(e for e in k.playbook() if e["kind"] == "insight")
+    assert f"[{ins['id']}] UNPROVEN insight" in ctx and "VERIFIED" not in ctx
+
+
+def test_infeasible_hint_stops_pushing_dummies_once_they_are_allowed():
+    from cellgen_platform.modelconfig import ModelConfig
+    from cellgen_platform.service import _short_error
+    base = dict(preset="FinFET_2M0_SH", cell="NOR3_X1")
+    plain = _short_error("INFEASIBLE", "log", ModelConfig(**base))
+    assert "enable_dummy_slots 2, then 4" in plain
+    with_dummies = _short_error("INFEASIBLE", "log", ModelConfig(**base, overrides={"insert_num_db": 4}))
+    assert "4 dummy slots" in with_dummies and "then 4" not in with_dummies

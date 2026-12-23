@@ -49,13 +49,16 @@ How to work:
    reference edge costs. Cost weights change how the solver searches, not how you are graded, so cheap vias
    do not lower your score by themselves; "solver_objective" is the solver's own number.
    A step that loses feasibility or fails the verifier is a regression: undo it.
-5. Prefer strategies the playbook marks as verified. Avoid entries marked AVOID.
+5. Prefer playbook entries marked VERIFIED. Entries marked UNPROVEN are untested ideas: try one when nothing
+   verified applies, and name its id in your note when you do. Avoid entries marked AVOID.
    New rules are composed, never coded: compose_block takes a constraint-algebra spec (read the page
    algebra/README via query_knowledge first). An invalid spec is refused before solving.
-6. The process is fixed: you cannot add tracks or change pitch. If the cell is INFEASIBLE on this process,
-   try placement first (enable_mirror, fix_instances, set_hint), then enable_dummy_slots count 2, solve,
-   then count 4, solve, and keep whichever verified layout scores lower. Dummies widen the cell, so only use
-   them when placement alone cannot route it. If nothing routes after count 4, finish as abandoned.
+6. The process is fixed: you cannot add tracks or change pitch. If the cell is INFEASIBLE on this process:
+   enable_mirror and fix_instances need a feasible solution to pin from, so before the first feasible solve
+   use enable_dummy_slots count 2 and solve (count 4 only if 2 failed and the error does not say more dummies
+   rarely help). Once you have a verified layout, try placement changes to drop the dummies and keep whichever
+   verified layout scores lower. If nothing routes, use relax_rule once to find the blocking rule, undo it,
+   and finish as abandoned naming that rule.
 7. relax_rule is a probe, not a fix: a relaxed rule fails the verifier. Restore it (undo) before you finish.
 8. When you cannot improve further, or after a few non-improving tries, call finish with an honest outcome.
 Keep reasoning short. Call one tool at a time."""

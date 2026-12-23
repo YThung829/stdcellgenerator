@@ -618,21 +618,27 @@ class Knowledge:
         tags = condition_tags(state.get("features", {}))
         lines = [f"State condition: {', '.join(TAG_TEXT.get(t, t) for t in tags)}"]
         pb = self.matching_playbook(tags, limit)
-        if pb:
-            lines.append("Playbook (verified strategies for this condition):")
-            for e in pb:
-                verb = "AVOID" if e["status"] == "avoid" else "DO"
+        # "VERIFIED" is earned by verified solves, never by status alone (an
+        # ungated store marks insights active with no evidence behind them).
+        proven = [e for e in pb if e["status"] == "avoid"
+                  or (e["status"] == "active" and e["helpful"] >= self.threshold)]
+        if proven:
+            lines.append("Playbook for this condition:")
+            for e in proven:
+                verb = "AVOID" if e["status"] == "avoid" else "VERIFIED, DO"
                 what = e["action"] or e["advice"]
                 lines.append(f"  [{e['id']}] {verb} {what} -- helped {e['helpful']}x, hurt {e['harmful']}x")
         else:
             lines.append("Playbook: no verified strategy for this condition yet; explore.")
         # A new insight is unproven until episodes that used it verify better
         # layouts; show a couple so they can earn (or lose) that evidence.
-        shown = {e["id"] for e in pb}
-        fresh = [e for e in self.matching_playbook(tags, limit + 4, include_candidates=True)
-                 if e["kind"] == "insight" and e["status"] == "candidate" and e["id"] not in shown][:2]
+        # Picked from insights alone: action entries used to fill the top-N and
+        # crowd every insight out, so none was ever shown or tested.
+        shown = {e["id"] for e in proven}
+        fresh = [e for e in self.matching_playbook(tags, 10**6, include_candidates=True)
+                 if e["kind"] == "insight" and e["id"] not in shown and e["status"] != "avoid"][:2]
         for e in fresh:
-            lines.append(f"  [{e['id']}] UNPROVEN insight: {e['advice']}")
+            lines.append(f"  [{e['id']}] UNPROVEN insight (cite this id in your note if you try it): {e['advice']}")
         cases = self.similar_cases(state.get("vector"), 2)
         for c in cases:
             lines.append(f"Similar case {c['episode_id']} ({c['cell']}, {c['outcome']}, improvement "

@@ -4,7 +4,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // 5173 is the API's default allowed CORS origin, so keep it pinned rather
+  // 5180 is the API's default allowed CORS origin, so keep it pinned rather
   // than letting Vite pick the next free port and silently break every call.
-  server: { port: 5173, strictPort: true },
+  // (5173, Vite's default, is often taken by another local app.)
+  server: { port: 5180, strictPort: true },
 })

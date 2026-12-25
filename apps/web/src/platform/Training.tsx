@@ -13,7 +13,7 @@ export function Training() {
   return (
     <div className="h-full min-h-0 overflow-auto p-3 scroll-thin">
       <div className="mb-3">
-        <h1 className="font-serif text-2xl font-medium text-ink-100">訓練與評估（隱式大腦與 RL 迴圈）</h1>
+        <h1 className="font-serif text-2xl font-medium text-ink-100">訓練與評估</h1>
         <p className="text-[13px] text-ink-400">操作產生資料，資料更新兩個大腦，大腦讓下一次決策更好。下面三層由左到右，越右邊越需要資料與算力。</p>
       </div>
       {/* The answer first: is the local model becoming an expert? */}
@@ -24,7 +24,7 @@ export function Training() {
         <Stat label="求解步數" value={fmt(s?.solves)} sub={`事件 ${fmt(s?.events)}`} />
         <Stat label="對話訊息" value={fmt(s?.messages)} />
         <Stat label="人推翻 agent" value={fmt(s?.overrides)} sub="最有價值的偏好資料" />
-        <Stat label="已驗證策略" value={fmt(pbActive)} sub={`全部 ${count(s?.playbook)}`} />
+        <Stat label="常有效策略" value={fmt(pbActive)} sub={`全部 ${count(s?.playbook)}`} />
         <Stat label="模型缺口" value={fmt(s?.model_gaps)} />
       </Panel>
       {/* The three layers of the loop, cheapest first, each over the panel that drives it. */}
@@ -60,17 +60,34 @@ function Predictor() {
   const qc = useQueryClient()
   const info = useQuery({ queryKey: ['predictor'], queryFn: api.predictor })
   const train = useMutation({ mutationFn: api.train, onSuccess: () => qc.invalidateQueries({ queryKey: ['predictor'] }) })
-  const latest = info.data?.versions?.[0]
+  // The active version is the one in use -- not necessarily the newest (a rejected candidate is newer).
+  const versions: any[] = info.data?.versions ?? []
+  const activeNo = info.data?.active_version ?? info.data?.active?.version ?? info.data?.active
+  const active = versions.find((v) => v.active === true || v.status === 'active')
+    ?? versions.find((v) => v.version === activeNo)
+  const STATUS: Record<string, string> = { active: '使用中', candidate: '候選', rejected: '沒過門檻', retired: '已退役', promoted: '使用中' }
+  const t = train.data as { version?: number; status?: string; reason?: string; trained?: boolean; note?: string; samples?: number } | undefined
+  const trainLine = !t ? null
+    : t.status === 'rejected' ? `候選 v${t.version} 沒有通過門檻，沒有啟用：${t.reason ?? ''}`
+    : t.status === 'active' || t.status === 'promoted' ? `新版本 v${t.version} 通過門檻，已啟用。${t.reason ?? ''}`
+    : t.status === 'candidate' ? `候選 v${t.version} 訓練好了，還在等評估。${t.reason ?? ''}`
+    : t.status ? `v${t.version ?? '?'}：${STATUS[t.status] ?? t.status}。${t.reason ?? ''}`
+    : t.trained ? `已訓練 v${t.version}` : (t.note ?? t.reason ?? '')
   return (
     <Panel title="動作效果預測器" actions={<Btn small tone="primary" onClick={() => train.mutate()} disabled={train.isPending}>{train.isPending ? '訓練中…' : '訓練新版本'}</Btn>}
       bodyClass="p-3 space-y-2 text-[13px]">
       <p className="text-ink-400">(狀態, 動作, 參數) → P(可行)、預期相對 Δobjective。少於 {info.data?.min_samples ?? '?'} 筆樣本時用各動作的經驗平均。</p>
       <div className="grid grid-cols-3 gap-3">
-        <Stat label="目前版本" value={info.data?.active_version ? `v${info.data.active_version}` : '—'} />
-        <Stat label="樣本" value={fmt(latest?.samples)} />
-        <Stat label="排序正確率" value={fmt(latest?.metrics?.pairwise_rank_acc)} sub={`MAE ${fmt(latest?.metrics?.rel_mae, 4)}`} />
+        <Stat label="使用中的版本" value={activeNo != null && typeof activeNo !== 'object' ? `v${activeNo}` : '—'} />
+        <Stat label="樣本" value={fmt(active?.samples)} />
+        <Stat label="排序正確率" value={fmt(active?.metrics?.pairwise_rank_acc)} sub={`MAE ${fmt(active?.metrics?.rel_mae, 4)}`} />
       </div>
-      {train.data && <p className="text-ink-300">{train.data.trained ? `已訓練 v${train.data.version}` : train.data.note}（樣本 {train.data.samples}）</p>}
+      {versions.length > 0 && (
+        <p className="text-ink-400">
+          最近的版本：{versions.slice(0, 4).map((v) => `v${v.version} ${STATUS[v.status] ?? v.status ?? ''}`).join('、')}
+        </p>
+      )}
+      {trainLine && <p className={t?.status === 'rejected' ? 'text-m0' : 'text-ink-300'}>{trainLine}{t?.samples != null ? `（樣本 ${t.samples}）` : ''}</p>}
       <ErrorLine error={train.error} />
     </Panel>
   )

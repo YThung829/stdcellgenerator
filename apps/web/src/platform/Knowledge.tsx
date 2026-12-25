@@ -12,8 +12,8 @@ export function Knowledge() {
     <div className="flex h-full min-h-0 flex-col p-3">
       <div className="mb-3 flex items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl font-medium text-ink-100">知識庫（顯式大腦）</h1>
-          <p className="text-[13px] text-ink-400">規則是法律；playbook 是從成功與失敗中數出來的策略；每一條都連回產生它的 episode。</p>
+          <h1 className="font-serif text-2xl font-medium text-ink-100">知識庫</h1>
+          <p className="text-[13px] text-ink-400">系統學到的建議。每一條都看得到來源。</p>
         </div>
         <LintButton />
       </div>
@@ -74,7 +74,7 @@ function Search() {
   )
 }
 
-const STATUS_LABEL: Record<string, string> = { candidate: '候選', active: '已驗證', avoid: '避免', retired: '停用' }
+const STATUS_LABEL: Record<string, string> = { candidate: '候選', active: '常有效', avoid: '避免', retired: '停用' }
 
 function Playbook() {
   const qc = useQueryClient()
@@ -89,12 +89,12 @@ function Playbook() {
   const entries = pb.data?.entries ?? []
   return (
     <div className="grid h-full min-h-0 grid-rows-2 gap-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_24rem]">
-      <Panel title={`策略條目（${entries.length}）`} actions={<span className="text-xs text-ink-500">有效 ≥ {pb.data?.threshold} 次且多於有害才升為「已驗證」</span>}
+      <Panel title={`策略條目（${entries.length}）`} actions={<span className="text-xs text-ink-500">通過門檻 {entries.filter((e) => e.verified).length} 條（用過 ≥ {pb.data?.gate?.min_support ?? 5} 次，精確度下界 ≥ {Math.round((pb.data?.gate?.min_precision ?? 0.8) * 100)}%）</span>}
         bodyClass="overflow-auto scroll-thin">
         {entries.length ? (
           <table className="w-full text-[13px]">
             <thead className="sticky top-0 bg-ink-900 text-left text-xs text-ink-500">
-              <tr>{['動作與條件', '有效 / 有害 / 無效', '狀態'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-normal">{h}</th>)}</tr>
+              <tr>{['動作與條件', '有效 / 有害 / 無效', '精確度下界', '狀態'].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-normal">{h}</th>)}</tr>
             </thead>
             <tbody>
               {entries.map((e) => {
@@ -115,6 +115,9 @@ function Playbook() {
                         <span className="bg-poly" style={{ width: `${(e.harmful / total) * 100}%` }} />
                       </div>
                       <span className="text-xs text-ink-500">{e.helpful} / {e.harmful} / {e.neutral}</span>
+                    </td>
+                    <td className="whitespace-nowrap px-3 text-ink-300">
+                      {typeof e.precision_lb === 'number' ? `${Math.round(e.precision_lb * 100)}%` : '—'}{e.verified && <span className="ml-1 text-diff">✓ 通過</span>}
                     </td>
                     <td className={`whitespace-nowrap px-3 ${e.status === 'active' ? 'text-diff' : e.status === 'avoid' ? 'text-poly' : 'text-ink-400'}`}>
                       {STATUS_LABEL[e.status] ?? e.status}{e.lint_note && <span className="ml-1 text-m0" title={e.lint_note}>⚑</span>}

@@ -3,10 +3,9 @@
 # Keep it separate from the platform's .venv; point CELLGEN_WEIGHTS_TRAIN_PYTHON at its python.exe.
 #
 # torch must be the CUDA build from the PyTorch index; PyPI's Windows wheel is CPU-only, so the
-# +cu128 is spelled out and a wrong index fails instead of installing it. With uv, add
-#   --index-strategy unsafe-best-match
-# (the PyTorch index also carries a few of the other packages, in fewer versions).
---extra-index-url https://download.pytorch.org/whl/cu128
+# +cu128 is spelled out and a wrong source fails instead of installing it. --find-links, not
+# --extra-index-url: with an extra index uv looks for the other packages there first and fails.
+--find-links https://download.pytorch.org/whl/cu128/torch/
 torch==2.11.0+cu128
 transformers==5.20.2
 peft==0.21.3

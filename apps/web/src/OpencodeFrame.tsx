@@ -28,9 +28,8 @@ export function OpencodeFrame({ url, phase }: { url?: string | null; phase: Phas
   if (phase === 'offline') {
     return (
       <Placeholder
-        title="連不上 API"
-        detail="後端沒有在 http://localhost:8000 回應。啟動它:
-                uvicorn cellgen_api.main:app --port 8000 --app-dir services/api"
+        title="連不上系統"
+        detail="系統可能沒有打開。打開 PowerShell，到專案資料夾，執行 .\scripts\start.ps1"
       />
     )
   }

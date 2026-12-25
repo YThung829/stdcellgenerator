@@ -171,6 +171,9 @@ class AguiRun:
             ep = svc.episode(self.episode_id, operator=self.operator)
             if ep["status"] != "open":
                 raise ServiceError(f"這個 episode 已經結束（{ep['status']}）；請開新的", 409)
+            if self.mode == "solve":
+                # No model acts here: the step belongs to whoever opened the episode.
+                self.operator = ep["operator"]
         else:
             self.episode_id = C.open_episode(
                 p, cell=self.state.get("cell"), preset=self.state.get("preset"),
@@ -184,6 +187,8 @@ class AguiRun:
         if self.mode == "solve":
             C.solve_once(p, self.episode_id, self.operator, finish=bool(self.props.get("finish", new)),
                          on_event=self.on_agent_event, should_stop=self.stop.is_set)
+            if self.stop.is_set() and svc.episode(self.episode_id)["status"] == "open":
+                svc.close_with_best(self.episode_id, "stopped by user", self.operator)
         else:
             client = AG.ScriptedLLM(self.props.get("script") or DEFAULT_SCRIPT) if self.mode == "scripted" else None
             agent = C.build_agent(p, operator=self.operator, model=model, client=client,

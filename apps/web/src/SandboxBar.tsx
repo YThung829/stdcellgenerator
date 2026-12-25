@@ -4,12 +4,12 @@ import { SANDBOX_ID, type Phase } from './useSandbox'
 import type { Sandbox } from './api'
 
 const PHASE_LABEL: Record<Phase, string> = {
-  connecting: 'connecting',
-  restoring: 'restoring',
-  ready: 'running',
-  paused: 'paused',
-  failed: 'failed',
-  offline: 'API offline',
+  connecting: '沙盒：準備中',
+  restoring: '沙盒：正在恢復',
+  ready: '沙盒：可以用',
+  paused: '沙盒：暫停中',
+  failed: '沙盒：打不開',
+  offline: '連不上系統',
 }
 
 const PHASE_STYLE: Record<Phase, string> = {
@@ -46,24 +46,28 @@ interface Props {
   tabs?: React.ReactNode
   /** The workspace state and its controls only mean anything in Tab 1. */
   showSandboxControls?: boolean
+  /** The guided shell already shows the product name above this bar. */
+  showBrand?: boolean
 }
 
 export function SandboxBar({ sandbox, phase, backend, busy, onPause, onResume,
-                             onRebuild, tabs, showSandboxControls = true }: Props) {
+                             onRebuild, tabs, showSandboxControls = true, showBrand = true }: Props) {
   const live = phase === 'ready'
   return (
     <header className="flex items-center gap-4 whitespace-nowrap border-b border-ink-800
                        bg-ink-950 px-4 py-2">
-      <span className="shrink-0 font-serif text-[17px] font-medium text-ink-100">
-        <span className="mr-1.5 text-accent">✻</span>CellGenerator Studio
-      </span>
+      {showBrand && (
+        <span className="shrink-0 font-serif text-[17px] font-medium text-ink-100">
+          <span className="mr-1.5 text-accent">✻</span>CellGenerator Studio
+        </span>
+      )}
+      {!showBrand && <span className="shrink-0 text-[14px] font-medium text-ink-100">開發區 · 沙盒</span>}
       <div className="min-w-0 overflow-x-auto scroll-thin">{tabs}</div>
 
       {showSandboxControls && (
       <span className={`inline-flex shrink-0 items-center gap-1.5 text-[13px] ${PHASE_STYLE[phase]}`}>
         <span
-          className={`h-1.5 w-1.5 rounded-full bg-current
-                      ${phase === 'restoring' || phase === 'connecting' ? 'animate-pulse' : ''}`}
+          className="h-1.5 w-1.5 rounded-full bg-current"
         />
         {PHASE_LABEL[phase]}
       </span>

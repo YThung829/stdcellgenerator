@@ -1,0 +1,14 @@
+* Try-me 4 of 5: AND-OR (8 transistors). A NEW cell: it is not in the
+* engine's bundled library (engine/input/cdl/PROBE_2F4T.cdl).
+* Built as AOI21 followed by an inverter.
+* Z = (A1 AND A2) OR B
+.SUBCKT AO21_X1 A1 A2 B VDD VSS Z
+MN0 nz B VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MN1 nz A1 nx VSS nmos_rvt w=46.0n l=16n nfin=2
+MN2 nx A2 VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MP0 ny B VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+MP1 nz A1 ny VDD pmos_rvt w=46.0n l=16n nfin=2
+MP2 nz A2 ny VDD pmos_rvt w=46.0n l=16n nfin=2
+MN3 Z nz VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MP3 Z nz VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+.ENDS

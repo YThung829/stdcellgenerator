@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "cellgen-platform": {
+      "type": "local",
+      "command": ["D:/STDcellgenerator/.venv/Scripts/python.exe", "-m", "cellgen_platform.mcp_server"],
+      "environment": {
+        "CELLGEN_API_URL": "http://localhost:8000",
+        "CELLGEN_MCP_OPERATOR": "local_model",
+        "PYTHONUTF8": "1"
+      },
+      "enabled": true
+    }
+  }
+}

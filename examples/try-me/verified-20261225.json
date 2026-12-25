@@ -1,0 +1,127 @@
+{
+ "1-inv.cdl": {
+  "file": "1-inv.cdl",
+  "cell": "INV_X1",
+  "netlist_id": "nl_190c41f60e",
+  "transistors": 2,
+  "status": "OPTIMAL",
+  "score": 1021.0,
+  "solver_objective": 1021.0,
+  "walltime_s": 6.09,
+  "elapsed_s": 6.1,
+  "verifier_pass": true,
+  "checks": {
+   "solver": true,
+   "rules_intact": true,
+   "structure": true,
+   "lvs": true,
+   "drc": null
+  },
+  "metrics": {
+   "cell_width": 135.0,
+   "via_count": 4,
+   "wirelength": 363.0
+  },
+  "error": ""
+ },
+ "2-nand2.cdl": {
+  "file": "2-nand2.cdl",
+  "cell": "NAND2_X1",
+  "netlist_id": "nl_ed1ea5eab8",
+  "transistors": 4,
+  "status": "OPTIMAL",
+  "score": 3040.0,
+  "solver_objective": 3040.0,
+  "walltime_s": 6.24,
+  "elapsed_s": 6.3,
+  "verifier_pass": true,
+  "checks": {
+   "solver": true,
+   "rules_intact": true,
+   "structure": true,
+   "lvs": true,
+   "drc": null
+  },
+  "metrics": {
+   "cell_width": 225.0,
+   "via_count": 7,
+   "wirelength": 735.0
+  },
+  "error": ""
+ },
+ "3-aoi21.cdl": {
+  "file": "3-aoi21.cdl",
+  "cell": "AOI21_X1",
+  "netlist_id": "nl_76ca17dfec",
+  "transistors": 6,
+  "status": "OPTIMAL",
+  "score": 5067.0,
+  "solver_objective": 5067.0,
+  "walltime_s": 11.83,
+  "elapsed_s": 11.9,
+  "verifier_pass": true,
+  "checks": {
+   "solver": true,
+   "rules_intact": true,
+   "structure": true,
+   "lvs": true,
+   "drc": null
+  },
+  "metrics": {
+   "cell_width": 315.0,
+   "via_count": 12,
+   "wirelength": 966.0
+  },
+  "error": ""
+ },
+ "4-ao21-new.cdl": {
+  "file": "4-ao21-new.cdl",
+  "cell": "AO21_X1",
+  "netlist_id": "nl_3313c22d7d",
+  "transistors": 8,
+  "status": "OPTIMAL",
+  "score": 7086.0,
+  "solver_objective": 7086.0,
+  "walltime_s": 20.27,
+  "elapsed_s": 20.3,
+  "verifier_pass": true,
+  "checks": {
+   "solver": true,
+   "rules_intact": true,
+   "structure": true,
+   "lvs": true,
+   "drc": null
+  },
+  "metrics": {
+   "cell_width": 405.0,
+   "via_count": 15,
+   "wirelength": 1338.0
+  },
+  "error": ""
+ },
+ "5-mux2.cdl": {
+  "file": "5-mux2.cdl",
+  "cell": "MUX2_X1",
+  "netlist_id": "nl_3daec68e0a",
+  "transistors": 12,
+  "status": "OPTIMAL",
+  "score": 11235.0,
+  "solver_objective": 11235.0,
+  "walltime_s": 30.31,
+  "elapsed_s": 30.3,
+  "verifier_pass": true,
+  "checks": {
+   "solver": true,
+   "rules_intact": true,
+   "structure": true,
+   "lvs": true,
+   "drc": null
+  },
+  "metrics": {
+   "cell_width": 585.0,
+   "via_count": 22,
+   "wirelength": 2379.0
+  },
+  "error": ""
+ }
+}

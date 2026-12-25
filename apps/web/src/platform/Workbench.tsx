@@ -10,14 +10,14 @@ import {
 
 export function Workbench({ episodeId, onOpen }: { episodeId: string | null; onOpen: (id: string | null) => void }) {
   return (
-    <div className="grid h-full min-h-0 content-start gap-3 overflow-auto p-3 scroll-thin xl:content-stretch xl:grid-cols-[17rem_minmax(0,1fr)_21rem] xl:overflow-hidden">
+    <div className="grid h-full min-h-0 content-start gap-3 overflow-auto p-3 scroll-thin xl:content-stretch xl:grid-cols-[15.5rem_minmax(0,1fr)_18.5rem] xl:overflow-hidden">
       <NewEpisode onOpen={onOpen} current={episodeId} />
       {episodeId ? <EpisodeView id={episodeId} /> : (
         <Panel className="xl:col-span-2">
           <Empty>
             <div className="max-w-md space-y-2">
               <p className="text-sm text-ink-200">選一顆 cell，開一個 episode。</p>
-              <p>你可以自己一步步操作，也可以交給地端 agent（{'qwen3:8b'}）。不論誰操作，每一步都會被記錄，成為訓練資料。</p>
+              <p>你可以自己一步步操作，也可以交給本機 AI（{'qwen3:8b'}）。不論誰操作，每一步都會被記錄，成為訓練資料。</p>
             </div>
           </Empty>
         </Panel>
@@ -56,8 +56,8 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
   })
 
   return (
-    <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
-      <Panel title="新的 episode" bodyClass="space-y-2.5 p-3">
+    <div className="scroll-thin flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:overflow-y-auto">
+      <Panel title="新的工作紀錄" bodyClass="space-y-2.5 p-3">
         <Field label="製程 preset">
           <select className={inputCls} value={preset} onChange={(e) => setPreset(e.target.value)}>
             {(meta.data?.presets ?? [preset]).map((p) => <option key={p}>{p}</option>)}
@@ -86,7 +86,7 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
         <div className="flex flex-wrap gap-1.5 pt-1">
           <Btn tone="primary" onClick={() => create.mutate()} disabled={create.isPending}>我自己操作</Btn>
           <Btn onClick={() => agent.mutate('llm')} disabled={agent.isPending || ping.data?.reachable === false}
-            title={ping.data?.reachable === false ? 'Ollama 連不上' : ''}>交給地端 agent</Btn>
+            title={ping.data?.reachable === false ? 'Ollama 連不上' : ''}>交給本機 AI</Btn>
           <Btn tone="quiet" onClick={() => agent.mutate('scripted')} disabled={agent.isPending}
             title="不用 LLM 的基準策略：依預測器排序嘗試">腳本策略</Btn>
         </div>
@@ -171,10 +171,12 @@ function EpisodeView({ id }: { id: string }) {
   const last = st?.last_result
   const m = (selected?.result?.metrics ?? last?.metrics ?? {}) as Record<string, number>
   const isOpen = data?.status === 'open'
+  const passWord = (r?: { verifier?: { pass?: boolean | null } | null } | null) =>
+    r?.verifier?.pass ? <span className="text-diff">通過</span> : r ? <span className="text-poly">未通過</span> : '—'
 
   return (
     <>
-      <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
+      <div className="scroll-thin flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:overflow-y-auto">
         <Panel bodyClass="p-3 space-y-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="font-serif text-2xl font-medium text-ink-100">{data?.initial_config.cell ?? '…'}</h1>
@@ -194,10 +196,10 @@ function EpisodeView({ id }: { id: string }) {
               value={fmt(selected?.result?.objective ?? last?.objective)} sub={selected?.result?.status ?? last?.status} />
             <Stat label="via 數" value={fmt(m.via_count)} sub={`線長 ${fmt(m.wirelength)}`} />
             <Stat label="cell 寬度" value={fmt(m.cell_width)} sub={`翻轉 ${fmt(m.flipped)} 顆`} />
-            <Stat label="獨立驗證"
-              value={(selected?.result ?? last)?.verifier?.pass ? <span className="text-diff">通過</span>
-                : (selected?.result ?? last) ? <span className="text-poly">未通過</span> : '—'}
-              sub={(selected?.result ?? last)?.verifier?.checks?.drc?.state === 'not_configured' ? 'DRC deck 未設定' : undefined} />
+            {/* The best layout and the latest try can differ: name which one passed. */}
+            <Stat label={selected ? `第 ${selected.seq} 步的檢查` : '最佳結果的檢查'}
+              value={passWord(selected?.result ?? best ?? last)}
+              sub={!selected && last && best && last.seq !== best.seq ? <>最新一次：{passWord(last)}</> : undefined} />
           </div>
         </Panel>
         <Panel title={selected ? `第 ${selected.seq} 步的版面（${selected.action}）` : '目前版面'}
@@ -205,7 +207,7 @@ function EpisodeView({ id }: { id: string }) {
           bodyClass="p-3">
           <LayoutView layout={layout} />
         </Panel>
-        <Panel className="h-[26rem] shrink-0 xl:h-auto xl:min-h-0 xl:flex-1 xl:shrink" bodyClass="flex min-h-0 flex-col">
+        <Panel className="h-[26rem] shrink-0 xl:h-auto xl:min-h-[18rem] xl:flex-1" bodyClass="flex min-h-0 flex-col">
           <div className="px-3 pt-1">
             <SubTabs value={tab} onChange={setTab} items={[
               ['brain', '大腦建議'], ['chat', `Agent 對話（${data?.messages?.length ?? 0}）`], ['model', '目前模型'], ['image', '引擎出圖'],
@@ -229,7 +231,7 @@ function EpisodeView({ id }: { id: string }) {
         </Panel>
       </div>
 
-      <div className="flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:*:shrink">
+      <div className="scroll-thin flex flex-col gap-3 *:shrink-0 xl:min-h-0 xl:overflow-y-auto">
         <Panel title="操作（與 agent 用同一組 action）"
           actions={isOpen && (
             <>
@@ -251,7 +253,7 @@ function EpisodeView({ id }: { id: string }) {
             </>
           ) : <p className="text-[13px] text-ink-400">這個 episode 已結束（{data?.status}）。{data?.hindsight_goal && <>結果：{data.hindsight_goal}</>}</p>}
         </Panel>
-        <Panel title={`步驟（${events.length}）`} className="h-[28rem] shrink-0 xl:h-auto xl:min-h-0 xl:flex-1 xl:shrink"
+        <Panel title={`步驟（${events.length}）`} className="h-[28rem] shrink-0 xl:h-auto xl:min-h-[18rem] xl:flex-1"
           bodyClass="overflow-auto scroll-thin">
           {run && <p className="px-3 pt-2 text-xs text-ink-500">要推翻 agent 的某一步，先停止 agent。</p>}
           <Timeline events={events} selected={selected?.id} onSelect={setSelected}
@@ -322,7 +324,7 @@ function BrainTab({ id, stamp }: { id: string; stamp: string }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
       <div>
-        <h3 className="mb-1.5 text-[13px] font-semibold text-ink-300">地端 agent 這一輪會讀到的內容</h3>
+        <h3 className="mb-1.5 text-[13px] font-semibold text-ink-300">本機 AI 這一輪會讀到的內容</h3>
         <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink-300">{brief.data ?? '…'}</pre>
       </div>
       <div>

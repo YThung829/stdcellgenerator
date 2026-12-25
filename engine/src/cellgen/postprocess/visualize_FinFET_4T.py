@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Circle, Patch
 from matplotlib.lines import Line2D
@@ -318,7 +320,7 @@ def draw_layout_with_pin_and_routing(
     ax.set_ylabel("Y / Row")
     ax.set_xticks([i * 22.5 for i in range(int(min_x / 22.5), int(max_x / 22.5) + 1)])
     ax.set_yticks([i * 24.0 for i in range(int(min_y / 24.0), int(max_y / 24.0) + 1)])
-    ax.set_title(f"Transistor P&R for {filename}")
+    ax.set_title(f"Transistor P&R for {Path(str(filename)).stem}")
     ax.grid(True, linestyle="--", linewidth=0.5)
     # rotate x-ticks
     plt.xticks(rotation=45, ha="right", fontsize=6)

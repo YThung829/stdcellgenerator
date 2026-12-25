@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cellgen-platform": {
+      "command": "D:/STDcellgenerator/.venv/Scripts/python.exe",
+      "args": ["-m", "cellgen_platform.mcp_server"],
+      "env": {
+        "CELLGEN_API_URL": "http://localhost:8000",
+        "CELLGEN_MCP_OPERATOR": "cloud_model",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

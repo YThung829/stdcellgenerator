@@ -120,6 +120,7 @@ export interface PlaybookEntry {
   helpful: number; harmful: number; neutral: number; success_rate: number | null; status: string
   evidence: { episode: string; seq: number | null; verdict: string; source?: string }[]; lint_note: string; source: string
   applies_to: Record<string, string>; updated_at: number
+  fired?: number; correct?: number; precision_lb?: number | null; verified?: boolean
 }
 export interface CellInfo { cell: string; transistors?: number; nets?: number; pins?: number }
 
@@ -153,7 +154,7 @@ export const api = {
   brief: (id: string) => get<string>(`/agent/brief/${id}`),
   search: (q: string, episodeId?: string) =>
     get<any>(`/knowledge/search?q=${encodeURIComponent(q)}${episodeId ? `&episode_id=${episodeId}` : ''}`),
-  playbook: () => get<{ entries: PlaybookEntry[]; threshold: number }>('/knowledge/playbook'),
+  playbook: () => get<{ entries: PlaybookEntry[]; threshold: number; gate?: { min_support?: number; min_precision?: number } }>('/knowledge/playbook'),
   editEntry: (id: string, b: { advice?: string; status?: string }) => patch<PlaybookEntry>(`/knowledge/playbook/${id}`, b),
   wiki: () => get<{ pages: { path: string; size: number }[] }>('/knowledge/wiki'),
   page: (path: string) => get<string>(`/knowledge/wiki/${path}`),

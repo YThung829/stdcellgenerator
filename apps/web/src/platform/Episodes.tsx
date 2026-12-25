@@ -23,7 +23,7 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="grid h-full min-h-0 grid-rows-2 gap-3 p-3 lg:grid-rows-1 lg:grid-cols-[minmax(0,1fr)_26rem]">
-      <Panel title="Episode 資料庫" bodyClass="flex min-h-0 flex-col"
+      <Panel title="工作紀錄" bodyClass="flex min-h-0 flex-col"
         actions={
           <>
             <select className={`${inputCls} w-32`} value={operator} onChange={(e) => setOperator(e.target.value)}>

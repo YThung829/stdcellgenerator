@@ -347,7 +347,8 @@ def evaluate(platform, version: str, n: int = 10, *, time_limit: int = 60, base_
 
 # ------------------------------------------------------------------ reading a copy of the live DB
 def export_from_copy(db_path: Path, out_root: Path, name: str | None = None, include_recovery: bool = True,
-                     engine_src: Path | None = None, netlist_dir: Path | None = None) -> dict:
+                     engine_src: Path | None = None, netlist_dir: Path | None = None,
+                     include_synth: bool = True) -> dict:
     """SFT export from a snapshot of a live database (sqlite backup API), never the live file itself."""
     import sys
 
@@ -372,7 +373,8 @@ def export_from_copy(db_path: Path, out_root: Path, name: str | None = None, inc
     try:
         svc = ActionService(db, None, None, engine_src=engine_src,
                             netlist_dir=Path(netlist_dir or Path(db_path).parent / "netlists"), versions={})
-        man = D.export_sft(svc, out_root, name=name, include_recovery=include_recovery)
+        man = D.export_sft(svc, out_root, name=name, include_recovery=include_recovery,
+                           include_synth=include_synth)
         man["source_db"] = str(db_path)
         (Path(out_root) / man["name"] / "manifest.json").write_text(json.dumps(man, ensure_ascii=False, indent=1),
                                                                      encoding="utf-8")

@@ -19,6 +19,7 @@ Usage:
 
 import sys
 from collections import defaultdict
+from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -462,7 +463,7 @@ def draw_qfet_layout(placement, routing, tech, filename=None,
         fig.text(0.01, 0.01, "  |  ".join(tech_lines),
                  fontsize=5, va="bottom", color="gray", fontstyle="italic")
 
-    fig.suptitle(f"QFET Layout — {filename or ''}", fontsize=11, fontweight="bold")
+    fig.suptitle(f"QFET Layout — {Path(str(filename)).stem if filename else ''}", fontsize=11, fontweight="bold")
     fig.tight_layout(rect=[0, 0.03, 0.96, 0.95])
 
     if filename:

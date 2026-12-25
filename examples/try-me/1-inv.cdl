@@ -1,0 +1,6 @@
+* Try-me 1 of 5: inverter (2 transistors). The easiest cell.
+* ZN = NOT I
+.SUBCKT INV_X1 I VDD VSS ZN
+MM0 ZN I VSS VSS nmos_rvt w=46.0n l=16n nfin=2
+MM1 ZN I VDD VDD pmos_rvt w=46.0n l=16n nfin=2
+.ENDS

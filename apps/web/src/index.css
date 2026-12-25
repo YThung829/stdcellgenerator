@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource-variable/source-serif-4/index.css";
+@import "@fontsource/atkinson-hyperlegible/latin-400.css";
+@import "@fontsource/atkinson-hyperlegible/latin-700.css";
 
 /* Design tokens.
  *
@@ -27,21 +29,21 @@
   --color-ink-850: #efece5;
   --color-ink-800: #e5e1d8;
   --color-ink-700: #d5d0c5;
-  --color-ink-600: #b9b3a6;
-  --color-ink-500: #8b857a;
-  --color-ink-400: #6c675e;
+  --color-ink-600: #7a7367;
+  --color-ink-500: #665f55;
+  --color-ink-400: #544e46;
   --color-ink-300: #504c45;
   --color-ink-200: #3b3834;
   --color-ink-100: #1f1e1c;
 
-  --color-accent: #c6613f;
+  --color-accent: #9a3f22;
   --color-on-accent: #ffffff;
 
-  --color-m0: #b27716;
-  --color-m1: #2a8bb0;
-  --color-m2: #b2467e;
-  --color-diff: #3f8758;
-  --color-poly: #c2463a;
+  --color-m0: #7d5200;
+  --color-m1: #1f6a87;
+  --color-m2: #9a3568;
+  --color-diff: #2f6b45;
+  --color-poly: #a1382d;
 
   /* The old studio pages speak slate; point them at the same warm ramp. */
   --color-slate-950: var(--color-ink-950);
@@ -58,8 +60,10 @@
   --radius-panel: 0.875rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Dark theme is opt-in (class on <html>): the guided UI is designed on warm
+ * paper for readers with dyslexia, and every page shares one look. */
+@media all {
+  :root.theme-dark {
     --color-ink-950: #1f1e1d;
     --color-ink-900: #272624;
     --color-ink-850: #2e2d2a;
@@ -84,6 +88,8 @@
 }
 
 html, body, #root { height: 100%; }
+/* The app scrolls inside <main>; the document itself never does. */
+html, body { overflow: hidden; }
 body {
   font-family: var(--font-sans);
   font-feature-settings: "tnum" 1;
@@ -103,3 +109,106 @@ body {
 /* Wiki pages are prose: a readable measure and the serif, as Claude sets
  * its own long answers. */
 .prose-page { max-width: 72ch; line-height: 1.7; font-family: var(--font-serif); font-size: 15px; }
+
+/* ------------------------------------------------------------------------
+ * Guided UI ("站") tokens. Designed for readers with dyslexia:
+ * warm cream paper, dark warm-gray text (>= 7:1), one deep clay colour for
+ * "press this", big type with generous line height and a little letter
+ * spacing, Atkinson Hyperlegible for Latin and digits.
+ * Text size and spacing follow the reader's settings (data-text,
+ * data-spacing on <html>, saved in localStorage).
+ * ---------------------------------------------------------------------- */
+@theme {
+  --font-read: "Atkinson Hyperlegible", "Noto Sans TC", "Microsoft JhengHei UI", "Microsoft JhengHei",
+    "PingFang TC", ui-sans-serif, system-ui, sans-serif;
+
+  --color-paper: #faf6ee;
+  --color-card: #fffdf9;
+  --color-line: #d9cfbd;
+  --color-line-soft: #ebe3d4;
+  --color-edge: #8a7f6c;
+  --color-text: #2f2b26;
+  --color-soft: #55504a;
+  --color-brand: #9a3f22;
+  --color-brand-dark: #7b311a;
+  --color-brand-tint: #f6e4d9;
+  --color-ok: #23603a;
+  --color-ok-tint: #e0efe3;
+  --color-ok-wash: #eef6ef;
+  --color-code: #f3eee4;
+  --color-bad: #a1271c;
+  --color-bad-tint: #f8e0dc;
+  --color-warn: #774d00;
+  --color-warn-tint: #f7ead0;
+  --color-info: #1c5a80;
+  --color-info-tint: #e0ecf4;
+}
+
+:root {
+  --g-scale: 1;
+  --g-lh: 1.7;
+  --g-ls: 0.02em;
+  --g-ws: 0.06em;
+  --g-gap: 1;
+}
+:root[data-text="l"] { --g-scale: 1.15; }
+:root[data-text="xl"] { --g-scale: 1.3; }
+:root[data-spacing="wide"] { --g-lh: 1.95; --g-ls: 0.06em; --g-ws: 0.18em; --g-gap: 1.35; }
+
+@utility t-code { font-size: calc(17px * var(--g-scale)); line-height: 1.6; }
+@utility t-small { font-size: calc(18px * var(--g-scale)); line-height: var(--g-lh); }
+@utility t-body { font-size: calc(19px * var(--g-scale)); line-height: var(--g-lh); }
+@utility t-lead { font-size: calc(23px * var(--g-scale)); line-height: 1.55; }
+@utility t-h2 { font-size: calc(26px * var(--g-scale)); line-height: 1.4; }
+@utility t-h1 { font-size: calc(34px * var(--g-scale)); line-height: 1.3; }
+@utility t-num { font-size: calc(36px * var(--g-scale)); line-height: 1.2; }
+@utility measure { max-width: 35em; }
+@utility g-gap { gap: calc(1rem * var(--g-gap)); }
+@utility g-stack { display: flex; flex-direction: column; gap: calc(1.25rem * var(--g-gap)); }
+
+.guide {
+  font-family: var(--font-read);
+  font-size: calc(19px * var(--g-scale));
+  line-height: var(--g-lh);
+  letter-spacing: var(--g-ls);
+  word-spacing: var(--g-ws);
+  color: var(--color-text);
+  background: var(--color-paper);
+  font-feature-settings: normal;
+  text-align: left;
+}
+.guide p { max-width: 35em; }
+.guide :focus-visible {
+  outline: 3px solid var(--color-info);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+/* The bottom bar is sticky: keep whatever gets focus or is scrolled to clear of it. */
+main.guide { scroll-padding: 16px 0 130px; }
+/* Short windows (200% zoom): the bar joins the page instead of covering half of it. */
+@media (max-height: 560px) {
+  .guide nav[aria-label="上一站和下一站"] { position: static; }
+  main.guide { scroll-padding-bottom: 16px; }
+}
+/* Places the page moves focus to (titles, results). They are not controls, so no box around them. */
+.guide [tabindex="-1"]:focus { outline: none; }
+.guide code, .guide pre { font-family: var(--font-mono); letter-spacing: 0; word-spacing: 0; }
+
+/* "指給我看": a still, dashed frame around the thing to look at. No blinking. */
+.look-here {
+  outline: 4px dashed var(--color-info) !important;
+  outline-offset: 8px;
+  border-radius: 12px;
+}
+
+/* Flywheel: a few dots travel the ring slowly. Off with reduced motion,
+ * the reader's "動畫：關" setting, or the Pause button. */
+@keyframes fly-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.fly-spin { transform-box: view-box; transform-origin: 450px 270px; animation: fly-spin 40s linear infinite; }
+.fly-paused .fly-spin, :root[data-motion="off"] .fly-spin { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .fly-spin { animation: none; }
+}
+
+/* The older, denser pages (進階工具): bigger, and they follow the reader's text size too. */
+.studio { zoom: calc(1.35 * var(--g-scale)); font-family: var(--font-read); }

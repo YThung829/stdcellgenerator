@@ -41,3 +41,6 @@ data/platform-*/
 data/night/
 data/experiments/
 data/library/
+
+# Screenshots of the UI review (kept locally)
+apps/web/review-shots/

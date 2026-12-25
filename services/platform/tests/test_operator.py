@@ -507,3 +507,12 @@ def test_the_agent_cannot_raise_the_callers_time_limit(platform):
     eid = open_episode(platform, cell="INV_X1", preset=PRESET, time_limit=30)
     out = svc.execute(eid, "solve_full", {"time_limit": 120}, "local_model")
     assert out["config"]["time_limit"] == 30 and "30s" in out["notice"]
+
+
+def test_a_one_click_solve_belongs_to_the_person_who_opened_it(client, platform):
+    eid = platform.service.create_episode(operator="human", config={"cell": "INV_X1", "preset": PRESET})["id"]
+    events = agui(client, {"episode_id": eid}, mode="solve", finish=False)
+    assert events[-1]["type"] == "RUN_FINISHED"
+    steps = [e for e in platform.service.events(eid) if e["action"] == "solve_full"]
+    assert [e["operator"] for e in steps] == ["human"]
+    assert platform.service.episode(eid)["status"] == "open"      # station 6 closes it

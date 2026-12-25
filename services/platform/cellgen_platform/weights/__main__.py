@@ -112,7 +112,8 @@ def main(argv=None) -> int:
         s = Settings()
         from cellgen_platform.weights import export_from_copy
         man = export_from_copy(a.from_db or s.db_path, s.exports_dir / "sft", name=a.name,
-                               include_recovery=not a.no_recovery, engine_src=s.engine_src, netlist_dir=s.netlist_dir)
+                               include_recovery=not a.no_recovery, engine_src=s.engine_src, netlist_dir=s.netlist_dir,
+                               include_synth=not a.no_synth)
         _print({k: man[k] for k in ("name", "records", "path", "counts", "episodes")})
         return 0
 

@@ -58,7 +58,7 @@ const OP_STYLE: Record<string, string> = {
   replay: 'text-ink-400 bg-ink-850',
 }
 const OP_LABEL: Record<string, string> = {
-  human: '人', cloud_model: '雲端老師', local_model: '地端 agent', auto_explore: '自動探索', replay: '重播',
+  human: '人', cloud_model: '雲端老師', local_model: '本機 AI', auto_explore: '自動探索', replay: '重播',
 }
 export function OperatorBadge({ op }: { op: Operator | string }) {
   return (
@@ -71,7 +71,7 @@ export function OperatorBadge({ op }: { op: Operator | string }) {
 export function StatusDot({ status }: { status: string }) {
   const s = status.toUpperCase()
   const color = s === 'OPTIMAL' || s === 'FEASIBLE' || s === 'SUCCESS' || s === 'DONE' ? 'bg-diff'
-    : s === 'OPEN' || s === 'RUNNING' ? 'bg-accent'
+    : s === 'OPEN' || s === 'RUNNING' ? 'bg-m1'
     : s === 'QUERY' ? 'bg-ink-500'
     : s === 'UNVERIFIED' ? 'bg-m0' : 'bg-poly'
   return <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${color}`} />

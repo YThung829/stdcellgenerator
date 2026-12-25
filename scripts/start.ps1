@@ -24,6 +24,9 @@ $venv = Join-Path $root ".venv"
 $py = Join-Path $venv "Scripts\python.exe"
 $env:PYTHONUTF8 = "1"          # 中文 Windows 是 cp950；引擎的輸出要用 UTF-8 讀
 $env:PYTHONIOENCODING = "utf-8"
+# uv 裝的 Python 放在 repo 裡（.python），不放 %APPDATA%：那裡的檔案可能只有某個 app 看得到，
+# 換一個終端機就變成「No Python」
+$env:UV_PYTHON_INSTALL_DIR = Join-Path $root ".python"
 
 function Say([string]$msg) { Write-Host $msg }
 function Ok([string]$msg) { Write-Host "  [OK]  $msg" -ForegroundColor Green }
@@ -36,6 +39,10 @@ function Step([string]$desc, [scriptblock]$action) {
         return $null
     }
     Say "  -> $desc"
+    # uv, npm and pip write ordinary messages to stderr. With "Stop", Windows PowerShell 5.1 turns
+    # the first one into an error when the output is redirected. Real failures are the exit codes
+    # checked in $action, and `throw` still stops the script.
+    $ErrorActionPreference = "Continue"
     return & $action
 }
 
@@ -68,9 +75,15 @@ Say "=== 1. 檢查環境 ==="
 # Python 3.11 venv
 $hasVenv = Test-Path $py
 if ($hasVenv) {
-    $ver = (& $py -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
-    if ($ver -eq "3.11" -or [version]$ver -ge [version]"3.11") { Ok "Python $ver（.venv）" }
-    else { Bad "Python 版本是 $ver，需要 3.11 以上"; $hasVenv = $false }
+    $ver = ""
+    try { $ver = "$(& $py -c "import sys; print('%d.%d' % sys.version_info[:2])")".Trim() } catch { }
+    if (-not $ver) {
+        $hasVenv = $false
+        if ($Install) { Warn ".venv 壞了（找不到它的 Python），等一下會重建" }
+        else { Bad ".venv 壞了（找不到它的 Python）。重建：.\scripts\start.ps1 -Install" }
+    }
+    elseif ([version]$ver -ge [version]"3.11") { Ok "Python $ver（.venv）" }
+    else { Bad "Python 版本是 $ver，需要 3.11 以上。重建：.\scripts\start.ps1 -Install"; $hasVenv = $false }
 } else {
     if ($Install) { Warn "還沒有 .venv，等一下會建立" } else { Bad "還沒有 .venv。請加 -Install：.\scripts\start.ps1 -Install" }
 }
@@ -99,11 +112,11 @@ if ($Install) {
     Say ""
     Say "=== 2. 安裝 ==="
     $uv = Get-Command uv -ErrorAction SilentlyContinue
-    if (-not (Test-Path $py)) {
+    if (-not $hasVenv) {
         if ($uv) {
-            Step "建立 .venv（uv venv --python 3.11）" { & uv venv --python 3.11 $venv; if ($LASTEXITCODE) { throw "uv venv 失敗" } }
+            Step "建立 .venv（uv venv --python 3.11）" { & uv venv --clear --python 3.11 $venv; if ($LASTEXITCODE) { throw "uv venv 失敗" } }
         } else {
-            Step "建立 .venv（py -3.11 -m venv）" { & py -3.11 -m venv $venv; if ($LASTEXITCODE) { throw "需要 Python 3.11：到 python.org 安裝，或先裝 uv" } }
+            Step "建立 .venv（py -3.11 -m venv）" { & py -3.11 -m venv --clear $venv; if ($LASTEXITCODE) { throw "需要 Python 3.11：到 python.org 安裝，或先裝 uv" } }
         }
     }
     $pkgs = @("-e", "engine[dev,mcp]", "-e", "services/api[dev]", "-e", "services/worker", "-e", "services/platform[dev,mcp,analytics]")
@@ -139,6 +152,10 @@ function Start-Tracked([string]$name, [string]$exe, [string[]]$argv) {
     Set-Content -Path (Join-Path $runDir "$name.pid") -Value "$($p.Id)`n$stamp" -Encoding ascii
     Ok "$name 已啟動（pid $($p.Id)，log 在 .run\$name.log）"
 }
+
+# 換了 port：網頁要知道 API 在哪，API 也要允許那個網頁來呼叫
+if ($ApiPort -ne 8000) { $env:VITE_API_BASE = "http://localhost:$ApiPort" }
+if ($WebPort -ne 5180) { $env:CELLGEN_CORS_ORIGINS = "http://localhost:$WebPort,http://127.0.0.1:$WebPort" }
 
 $apiArgs = @("-X", "utf8", "-m", "uvicorn", "cellgen_api.main:app", "--port", "$ApiPort", "--app-dir", "services/api")
 if (Test-Port $ApiPort) {

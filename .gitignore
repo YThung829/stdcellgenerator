@@ -44,3 +44,6 @@ data/library/
 
 # Screenshots of the UI review (kept locally)
 apps/web/review-shots/
+
+# Python itself, installed by start.ps1 (not in AppData)
+.python/

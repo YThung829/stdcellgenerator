@@ -10,7 +10,8 @@ param(
     [string]$Python = "3.11"
 )
 
-$ErrorActionPreference = "Stop"
+# Not "Stop": uv and pip write ordinary messages to stderr; every step checks its exit code.
+$ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $Path) { $Path = Join-Path $root ".venv-train" }
 $req = Join-Path $root "services\platform\cellgen_platform\weights\requirements-train.txt"

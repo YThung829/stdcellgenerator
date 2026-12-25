@@ -448,7 +448,8 @@ def test_stopping_from_the_workbench_hands_the_episode_over(platform):
 
     svc = platform.service
     eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
-    calls = iter([False, True])
+    # Asked before the turn and again when the model has answered; stop comes after the first solve.
+    calls = iter([False, False, True])
     LocalAgent(svc, platform.knowledge, platform.predictor, FakeLLM([("solve_full", {})]),
                max_steps=5).run(eid, "t", should_stop=lambda: next(calls, True), close_on_stop=False)
     assert svc.episode(eid)["status"] == "open"

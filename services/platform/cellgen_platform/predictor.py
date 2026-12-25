@@ -82,7 +82,7 @@ def build_samples(service) -> list[dict]:
                 samples.append({
                     "episode": ep["id"], "seq": ev["seq"], "x_state": prev_vec,
                     "x_action": encode_action(chain), "key": " + ".join(action_key(n, p) for n, p in chain),
-                    "feasible": 0.0 if d.get("feasibility_lost") else 1.0,
+                    "feasible": 1.0 if d.get("feasible", not d.get("feasibility_lost")) else 0.0,
                     "rel": d.get("objective_rel"), "split": ep["split"]})
             if res and res["status"] in ("OPTIMAL", "FEASIBLE"):
                 cfg = ev["config_after"] or cfg

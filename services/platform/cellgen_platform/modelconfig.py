@@ -34,6 +34,9 @@ class ModelConfig(BaseModel):
     cell: str = "INV_X1"
     netlist_id: str | None = None          # an uploaded CDL/SPICE netlist
     time_limit: int = 60
+    # Upper bound on time_limit for every solve in the episode, set when the
+    # episode opens (an experiment's compute budget); no action can raise it.
+    time_cap: int | None = None
     seed: int = 32
     enable_routing: bool = True
     # Engine cell-config keys (metal_cost, via_cost, insert_num_db, ...).

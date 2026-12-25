@@ -1,6 +1,7 @@
 """One-off data migrations for the episode database.
 
     python -m cellgen_platform.migrate relabel-layers [--db PATH] [--dry-run]
+    python -m cellgen_platform.migrate recount [--data DIR] [--dry-run]
 
 relabel-layers: results recorded before layouts carried their process's
 layer names labelled wirelength by routing index ("M0" was really PC on
@@ -8,6 +9,12 @@ FinFET, "M2" was M1), and QFET placements were dropped by the parser (an
 extra Z column), so their width read 0. Re-parse each result from its .res
 artifact when the file is still there (else from the stored segments), with
 the episode preset's metal layer names, and rewrite layout and metrics.
+
+recount: a solve with no solved layout before it was recorded as a baseline,
+so the step that turned an INFEASIBLE cell into a layout (dummies, a looser
+weight) never counted for the playbook. Recompute every stored delta with the
+current rule, then reset the action entries' counts (ids and text kept) and
+re-ingest every closed train episode. Insights and their reflector tags stay.
 """
 from __future__ import annotations
 
@@ -56,6 +63,63 @@ def relabel_layers(db_path: Path, engine_src: Path, dry_run: bool = False) -> di
     return stats
 
 
+SOLVED = ("OPTIMAL", "FEASIBLE")
+
+
+def recompute_deltas(db_path: Path, dry_run: bool = False) -> dict:
+    from cellgen_platform.service import _delta
+    db = sqlite3.connect(db_path)
+    db.row_factory = sqlite3.Row
+    stats = {"results": 0, "changed": 0, "gained": 0}
+    for (eid,) in db.execute("SELECT DISTINCT episode_id FROM results").fetchall():
+        rows = db.execute(
+            "SELECT r.event_id, r.status, r.objective, r.metrics, r.delta, e.seq FROM results r"
+            " JOIN events e ON e.id = r.event_id WHERE r.episode_id=? AND r.status != 'QUERY'"
+            " ORDER BY e.seq", (eid,)).fetchall()
+        solved, attempt = None, None
+        for r in rows:
+            stats["results"] += 1
+            metrics = json.loads(r["metrics"] or "{}")
+            d = _delta(solved, r["status"], r["objective"], metrics, None if solved else attempt)
+            if d != json.loads(r["delta"] or "{}"):
+                stats["changed"] += 1
+                stats["gained"] += bool(d.get("feasibility_gained"))
+                if not dry_run:
+                    db.execute("UPDATE results SET delta=? WHERE event_id=?", (json.dumps(d), r["event_id"]))
+            attempt = {"seq": r["seq"]}
+            if r["status"] in SOLVED:
+                solved = {"seq": r["seq"], "objective": r["objective"], "metrics": metrics}
+    if not dry_run:
+        db.commit()
+    db.close()
+    return stats
+
+
+def recount(data_dir: Path, dry_run: bool = False) -> dict:
+    from dataclasses import replace
+    from cellgen_platform.config import Settings
+    from cellgen_platform.platform import Platform
+    stats = recompute_deltas(data_dir / "episodes.sqlite", dry_run)
+    if dry_run:
+        return stats
+    p = Platform(replace(Settings(), data_dir=data_dir))
+    k = p.knowledge
+    k.llm = None                         # counting only: no reflection here
+    ids = [r["id"] for r in p.db.query("SELECT id FROM playbook WHERE action IS NOT NULL")]
+    p.db.execute("UPDATE playbook SET helpful=0, harmful=0, neutral=0, evidence='[]',"
+                 " status=CASE WHEN status='retired' THEN 'retired' ELSE 'candidate' END"
+                 " WHERE action IS NOT NULL")
+    for pid in ids:
+        p.db.execute("DELETE FROM playbook_log WHERE entry_id=? AND op IN ('COUNT','STATUS')", (pid,))
+    eps = p.db.query("SELECT id FROM episodes WHERE status != 'open' AND split='train'"
+                     " AND tags NOT LIKE '%replay%' ORDER BY created_at")
+    for r in eps:
+        k.ingest(r["id"], p.service)
+    rows = p.db.query("SELECT status, COUNT(*) n FROM playbook WHERE action IS NOT NULL GROUP BY status")
+    stats.update({"episodes": len(eps), "action_entries": {r["status"]: r["n"] for r in rows}})
+    return stats
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="cellgen_platform.migrate")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -63,8 +127,14 @@ def main(argv: list[str] | None = None) -> None:
     rl.add_argument("--db", type=Path, default=REPO / "data" / "platform" / "episodes.sqlite")
     rl.add_argument("--engine", type=Path, default=REPO / "engine")
     rl.add_argument("--dry-run", action="store_true")
+    rc = sub.add_parser("recount")
+    rc.add_argument("--data", type=Path, default=REPO / "data" / "platform")
+    rc.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     import sys
+    if args.cmd == "recount":
+        print(recount(args.data, args.dry_run))
+        return
     sys.path.insert(0, str(args.engine))  # metal_layers resolves presets with the engine
     if args.cmd == "relabel-layers":
         print(relabel_layers(args.db, args.engine, args.dry_run))

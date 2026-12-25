@@ -340,10 +340,13 @@ def _compact(out: dict) -> dict:
     if "response" in out:
         return {"action": out["action"], "response": out["response"]}
     res = out.get("result") or {}
-    return {"action": out["action"], "status": res.get("status"), "objective": res.get("objective"),
-            "solver_objective": res.get("solver_objective"),
-            "delta": res.get("delta"), "verifier_pass": (res.get("verifier") or {}).get("pass"),
-            "error": res.get("error") or None} if res else {"action": out["action"], "ok": True}
+    short = {"action": out["action"], "status": res.get("status"), "objective": res.get("objective"),
+             "solver_objective": res.get("solver_objective"),
+             "delta": res.get("delta"), "verifier_pass": (res.get("verifier") or {}).get("pass"),
+             "error": res.get("error") or None} if res else {"action": out["action"], "ok": True}
+    if out.get("notice"):
+        short["notice"] = out["notice"]
+    return short
 
 
 class AgentManager:

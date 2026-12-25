@@ -129,6 +129,32 @@ def test_infeasible_step_is_a_regression_and_the_verifier_decides_success(svc):
     assert svc.episode(eid)["status"] == "success"
 
 
+def test_turning_infeasible_into_a_layout_counts_as_helpful(svc, platform):
+    # With no solved layout yet, every step used to read as a baseline, so the
+    # step that rescued an INFEASIBLE cell (dummies, a looser weight) never counted.
+    from cellgen_platform.knowledge import classify
+    eid = new(svc, config={"overrides": {"metal_cost": 9}})
+    first = svc.execute(eid, "solve_full", {})["result"]
+    assert first["delta"]["baseline"]
+    again = svc.execute(eid, "solve_full", {"seed": 7})["result"]
+    assert not again["delta"]["baseline"] and again["delta"]["feasible"] is False
+    assert classify(again["delta"], again["verifier"]) == "neutral"
+    svc.execute(eid, "set_objective_weights", {"metal_cost": 1})
+    out = svc.execute(eid, "solve_full", {})["result"]
+    assert out["delta"]["feasibility_gained"] and out["verifier"]["pass"]
+    assert classify(out["delta"], out["verifier"]) == "helpful"
+
+
+def test_episode_time_cap_holds_whatever_the_action_asks(svc, platform):
+    eid = new(svc, config={"time_limit": 60, "time_cap": 90})
+    out = svc.execute(eid, "solve_full", {"time_limit": 300})
+    assert out["config"]["time_limit"] == 90 and "90s" in out["notice"]
+    assert platform.service.runner.calls[-1].time_limit == 90
+    out = svc.execute(eid, "solve_full", {"time_limit": 30})
+    assert out["config"]["time_limit"] == 30 and "notice" not in out
+    assert svc.state(eid)["config"]["time_cap"] == 90
+
+
 def test_success_without_a_verified_solution_is_unverified(svc):
     eid = new(svc)
     svc.execute(eid, "finish", {"outcome": "success"})
@@ -529,7 +555,7 @@ def test_logical_lvs_reads_geometry_not_wire_labels():
     from cellgen_platform.verifier import lvs_check
 
     assert lvs_check(INV_LAYOUT, "FinFET")["pass"] is True
-    assert lvs_check(INV_LAYOUT, "CFET")["pass"] is None                 # not covered yet
+    assert lvs_check(INV_LAYOUT, "GAA")["pass"] is None                  # unknown family: not covered
     # Relabelling every wire does not change what the geometry connects.
     lied = copy.deepcopy(INV_LAYOUT)
     for s in lied["segments"]:
@@ -547,3 +573,75 @@ def test_logical_lvs_reads_geometry_not_wire_labels():
     opened["placement"][1]["src_net"] = "ZN"
     opened["placement"][1]["drn_net"] = "ZN"   # the P drain now claims ZN but no wire takes it there
     assert any(v.startswith("open: net ZN") or "short" in v for v in lvs_check(opened, "FinFET")["violations"])
+
+
+def _tr(name, model, x, y, h, w, flip, s, g, d, tier=None):
+    t = {"name": name, "model": model, "x": x, "y": y, "width": w, "height": h, "flip": flip,
+         "src_net": s, "gate_net": g, "drn_net": d}
+    if tier:
+        t["tier"] = tier
+    return t
+
+
+def _seg(net, a, b):
+    return {"net": net, "a": list(a), "b": list(b)}
+
+
+# NAND2_X1 as the engine routed it (CFET_4T_SH, verified; from the episode database).
+CFET_NAND2 = {
+    "layer_names": ["BPC", "PC", "M0", "M1", "M2"],
+    "placement": [_tr("MM3S0", "NMOS", 135.0, 0.0, 144.0, 90.0, False, "net16", "A2", "VSS"),
+                  _tr("MM2S0", "NMOS", 45.0, 0.0, 144.0, 90.0, False, "ZN", "A1", "net16"),
+                  _tr("MM1S0", "PMOS", 135.0, 0.0, 144.0, 90.0, False, "ZN", "A2", "VDD"),
+                  _tr("MM0S0", "PMOS", 45.0, 0.0, 144.0, 90.0, True, "ZN", "A1", "VDD")],
+    "segments": [_seg("A2", (0, 0, 180), (1, 0, 180)), _seg("ZN", (0, 144, 45), (1, 144, 45)),
+                 _seg("A1", (0, 144, 90), (1, 144, 90)), _seg("A2", (1, 0, 180), (1, 48, 180)),
+                 _seg("A2", (1, 0, 180), (2, 0, 180)), _seg("A1", (1, 96, 90), (1, 144, 90)),
+                 _seg("A1", (1, 96, 90), (2, 96, 90)), _seg("ZN", (1, 96, 135), (1, 144, 135)),
+                 _seg("ZN", (1, 144, 45), (2, 144, 45)), _seg("ZN", (1, 144, 135), (2, 144, 135)),
+                 _seg("A2", (2, 0, 180), (2, 0, 225)), _seg("A2", (2, 0, 180), (3, 0, 180)),
+                 _seg("A1", (2, 96, 90), (2, 96, 120)), _seg("A1", (2, 96, 120), (3, 96, 120)),
+                 _seg("ZN", (2, 144, 45), (2, 144, 135)), _seg("ZN", (2, 144, 60), (3, 144, 60)),
+                 _seg("ZN", (3, 0, 60), (3, 144, 60)), _seg("A1", (3, 0, 120), (3, 144, 120)),
+                 _seg("A2", (3, 0, 180), (3, 144, 180))],
+}
+
+QFET_NAND2 = {
+    "layer_names": ["BM1", "BM0", "BPC1", "H0", "H1", "PC1", "M0", "M1"],
+    "placement": [_tr("MM3S0", "NMOS", 42.0, 0.0, 48.0, 84.0, False, "net16", "A2", "VSS", "PC1"),
+                  _tr("MM2S0", "NMOS", 42.0, 0.0, 48.0, 84.0, True, "ZN", "A1", "net16", "BPC1"),
+                  _tr("MM1S0", "PMOS", 42.0, 96.0, 48.0, 84.0, True, "ZN", "A2", "VDD", "PC1"),
+                  _tr("MM0S0", "PMOS", 42.0, 96.0, 48.0, 84.0, True, "ZN", "A1", "VDD", "BPC1")],
+    "segments": [_seg("ZN", (1, 48, 126), (2, 48, 126)), _seg("A1", (1, 96, 84), (2, 96, 84)),
+                 _seg("net16", (2, 0, 42), (5, 0, 42)), _seg("A1", (2, 48, 84), (2, 96, 84)),
+                 _seg("ZN", (2, 48, 126), (2, 96, 126)), _seg("ZN", (2, 96, 126), (5, 96, 126)),
+                 _seg("A2", (5, 48, 84), (6, 48, 84)), _seg("A2", (6, 48, 42), (6, 48, 84)),
+                 _seg("A2", (6, 48, 42), (7, 48, 42)), _seg("A2", (6, 96, 42), (7, 96, 42)),
+                 _seg("A2", (7, 48, 42), (7, 96, 42))],
+}
+
+
+def test_logical_lvs_covers_cfet_and_qfet():
+    import copy
+
+    from cellgen_platform.verifier import lvs_check
+
+    assert lvs_check(CFET_NAND2, "CFET")["pass"] is True
+    # The via from the NMOS output (BPC) up to PC at the top boundary row passes the
+    # PMOS VDD drain's column there; the top device is reached on middle rows only.
+    no_via = copy.deepcopy(CFET_NAND2)
+    no_via["segments"] = [s for s in no_via["segments"] if s["a"] != [0, 144, 45]]
+    assert any(v.startswith("open: net ZN") for v in lvs_check(no_via, "CFET")["violations"])
+    bridge = copy.deepcopy(CFET_NAND2)
+    # Extend that via's PC landing down to the middle rows: now it reaches the VDD drain.
+    bridge["segments"].append(_seg("ZN", (1, 48, 45), (1, 144, 45)))
+    assert any("VDD" in v and "ZN" in v for v in lvs_check(bridge, "CFET")["violations"])
+
+    assert lvs_check(QFET_NAND2, "QFET")["pass"] is True
+    # The two NMOS tiers meet only through the stacked via on net16.
+    cut = copy.deepcopy(QFET_NAND2)
+    cut["segments"] = [s for s in cut["segments"] if s["net"] != "net16"]
+    assert any(v.startswith("open: net net16") for v in lvs_check(cut, "QFET")["violations"])
+    unnamed = copy.deepcopy(QFET_NAND2)
+    del unnamed["layer_names"]
+    assert lvs_check(unnamed, "QFET")["pass"] is None

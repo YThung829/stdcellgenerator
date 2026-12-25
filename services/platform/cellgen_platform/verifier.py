@@ -115,7 +115,24 @@ def structure_check(layout: dict, require_routing: bool = True) -> dict:
 
 
 POWER_NETS = {"VDD", "VSS", "VDDA", "VSSA", "-1"}
-LVS_FAMILIES = {"FinFET"}
+LVS_FAMILIES = {"FinFET", "CFET", "QFET"}
+
+
+def _terminal_layer(t: dict, family: str, layer_names: list[str]) -> int | None:
+    """Routing layer a transistor's terminals sit on, per family.
+
+    FinFET: every device on z=0 (PC). CFET: NMOS on the bottom tier (BPC, z=0),
+    PMOS stacked above it (PC, z=1). QFET: the placement's tier column names the
+    layer (BPC1 or PC1)."""
+    if family == "FinFET":
+        return 0
+    if family == "CFET":
+        return 0 if str(t.get("model", "")).upper() == "NMOS" else 1
+    if family == "QFET":
+        tier = t.get("tier")
+        if tier and tier in layer_names:
+            return layer_names.index(tier)
+    return None
 
 
 def lvs_check(layout: dict, family: str | None) -> dict:
@@ -132,10 +149,16 @@ def lvs_check(layout: dict, family: str | None) -> dict:
     and lower source/drain terminals on the same column with the same net share
     one local interconnect (``_lisd_merged``); upper and lower gates on a column
     share poly unless their nets differ, where the writer draws a gate cut.
+    CFET (archit/CFET/main.py): the top device (PC) is reached on its middle
+    rows, the bottom device (BPC) on its two boundary rows. QFET: each device sits
+    on the layer its tier names; same-tier sharing as on FinFET.
     Physical LVS on the GDS is out of scope here.
     """
     if family not in LVS_FAMILIES:
         return {"pass": None, "state": "not_supported", "reason": f"logical LVS covers {sorted(LVS_FAMILIES)} only"}
+    names = layout.get("layer_names") or []
+    if family == "QFET" and not names:
+        return {"pass": None, "state": "not_supported", "reason": "QFET needs the process's layer names"}
     parent: dict[tuple, tuple] = {}
 
     def find(x):
@@ -155,13 +178,26 @@ def lvs_check(layout: dict, family: str | None) -> dict:
 
     terminals: dict[str, list[tuple]] = defaultdict(list)   # net -> terminal nodes
     who: dict[tuple, str] = {}
-    gates_by_col: dict[float, list] = defaultdict(list)
+    gates_by_col: dict[tuple, list] = defaultdict(list)
     sd_by_col: dict[tuple, list] = defaultdict(list)
     for t in placement:
         x, w, y, h = t["x"], t["width"], t["y"], t["height"]
+        z = _terminal_layer(t, family, names)
+        if z is None:
+            return {"pass": None, "state": "not_supported",
+                    "reason": f"{t.get('name')}: no device layer known for this placement"}
         s_col, d_col = (x + w, x) if t["flip"] else (x, x + w)
         for role, col in (("src_net", s_col), ("gate_net", x + w / 2), ("drn_net", d_col)):
-            nodes = [(0, r, col) for r in rows if y <= r <= y + h]
+            if family == "CFET" and z == 1:
+                # Top device (PC): reached only on the middle rows (engine pin_access_ri [1, 2]),
+                # so a via passing the boundary rows on PC does not touch it.
+                inner = [r for r in rows if y < r < y + h and (z, r, col) in parent]
+                nodes = [(z, r, col) for r in (inner or [y + h / 2])]
+            elif family == "CFET":
+                # Bottom device (BPC, a two-row layer): reached on its boundary rows only.
+                nodes = [(z, y, col), (z, y + h, col)]
+            else:
+                nodes = [(z, r, col) for r in rows if y <= r <= y + h]
             for n in nodes:
                 find(n)
             for n in nodes[1:]:
@@ -170,9 +206,9 @@ def lvs_check(layout: dict, family: str | None) -> dict:
             terminals[net].append(nodes[0])
             who.setdefault(nodes[0], f"{t['name']}.{role[0].upper()}")
             if role == "gate_net":
-                gates_by_col[col].append((net, nodes[0]))
+                gates_by_col[(z, col)].append((net, nodes[0]))
             else:
-                sd_by_col[(col, net)].append(nodes[0])
+                sd_by_col[(z, col, net)].append(nodes[0])
     for nodes in sd_by_col.values():                    # merged local interconnect
         for n in nodes[1:]:
             union(nodes[0], n)

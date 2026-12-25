@@ -41,6 +41,8 @@ from cellgen_platform.config import REPO_ROOT, Settings
 from cellgen_platform.platform import Platform
 from cellgen_platform.reflection import ID_RE
 
+CITE_RE = re.compile(r"\b((?:pb|in)-\d{4})\b")   # cited with or without brackets
+
 ROOT = REPO_ROOT / "data" / "experiments" / "exp1"
 SOURCE = REPO_ROOT / "data" / "platform"
 REPORT = REPO_ROOT / "docs" / "experiments" / "exp1-report.md"
@@ -49,6 +51,7 @@ TEST_CELLS = ("AND3_X1", "NOR4_X1", "XOR2_X1", "AND4_X1", "XOR2AOI22_X1", "LHQ_X
 PRESETS = ("FinFET_4T_SH", "FinFET_3T_SH", "FinFET_2M0_SH", "FinFET_4T_SH_1M2",
            "FinFET_4T_SH_0M2", "QFET_4T_SH", "CFET_4T_SH")
 TIME_LIMIT = 60
+TIME_CAP = 90          # design §4: no solve may run longer, whatever the agent asks
 MAX_STEPS = 10
 
 
@@ -196,7 +199,8 @@ def run(args) -> None:
                 p = plats[v]
                 svc = p.service
                 ep = svc.create_episode(task=f"Reach a verified layout of {t['cell']} with the lowest objective.",
-                                        operator="local_model", config={**t, "time_limit": TIME_LIMIT},
+                                        operator="local_model", config={**t, "time_limit": TIME_LIMIT,
+                                                                         "time_cap": TIME_CAP},
                                         split="test", tags=["exp1", f"exp1:{v}", f"seed:{seed}"])
                 t0 = time.time()
                 try:
@@ -222,11 +226,17 @@ def _episode_metrics(p: Platform, eid: str) -> dict:
     msgs = svc.messages(eid)
     shown = set()
     cited = set()
+    # The model works through tool calls with empty reply text, so a citation
+    # can sit in the reply, a tool call's arguments, or an action's note/params.
     for m in msgs:
-        ids = set(re.findall(ID_RE, m.get("content") or ""))
-        (cited if m["role"] == "assistant" else shown).update(ids)
+        if m["role"] == "assistant":
+            cited.update(CITE_RE.findall(m.get("content") or ""))
+            cited.update(CITE_RE.findall(json.dumps(m.get("tool_calls") or [], ensure_ascii=False)))
+        else:
+            shown.update(ID_RE.findall(m.get("content") or ""))
     for e in acts:
-        cited.update(re.findall(ID_RE, e.get("note") or ""))
+        cited.update(CITE_RE.findall(e.get("note") or ""))
+        cited.update(CITE_RE.findall(json.dumps(e.get("params") or {}, ensure_ascii=False)))
     unproven = 0
     for pid in shown & cited:
         r = p.db.one("SELECT helpful, action FROM playbook WHERE id=?", (pid,))
@@ -276,11 +286,18 @@ def report(_args) -> None:
                 "cite": sum(r["cited"] for r in rows) / max(1, sum(r["shown"] for r in rows)),
                 "unproven": sum(r["cited_unproven"] for r in rows)}
 
-    by_v = {v: [r for r in runs if r["variant"] == v] for v in VARIANTS}
+    # A task no variant (nor the screen) ever solved has no reference and says
+    # nothing about the comparison: it stays in the per-task table, not in the main one.
+    all_tasks = {(r["preset"], r["cell"]) for r in runs}
+    dropped = sorted(t for t in all_tasks if t not in bks)
+    scored = [r for r in runs if (r["preset"], r["cell"]) in bks]
+    by_v = {v: [r for r in scored if r["variant"] == v] for v in VARIANTS}
     lines = ["# 實驗 1 結果：驗證器把關的顯式知識", "",
              f"產生時間：{time.strftime('%Y-%m-%d %H:%M')}　　設計：`exp1-verifier-gate.md`　　"
-             f"episode 數：{len(runs)}　　任務數：{len({(r['preset'], r['cell']) for r in runs})}　　"
-             f"seed 數：{len({r['seed'] for r in runs})}", "",
+             f"episode 數：{len(runs)}　　任務數：{len(all_tasks)}（有參考解 {len(all_tasks) - len(dropped)}）　　"
+             f"seed 數：{len({r['seed'] for r in runs})}　　每次求解上限 {TIME_CAP} 秒", "",
+             f"主表與配對比較只算有最佳已知解的任務；{len(dropped)} 個任務三組都沒解出、篩選也沒有，"
+             "沒有參考可比，只列在最後的每任務表。", "",
              "| 變體 | n | 成功率 | 達標率（BKS 1% 內） | 平均差距（成功者） | 平均求解次數 | 平均秒數 | 引用率 | 引用未驗證條目 |",
              "|---|---|---|---|---|---|---|---|---|"]
     names = {"v0": "V0 無知識", "v1": "V1 把關", "v2": "V2 不把關"}
@@ -290,7 +307,7 @@ def report(_args) -> None:
         lines.append(f"| {names[v]} | {a['n']} | {a['pass']:.0%} | {a['hit']:.0%} | {gap} | "
                      f"{a['solves']:.1f} | {a['sec']:.0f} | {a['cite']:.0%} | {a['unproven']} |")
     lines += ["", "## 配對比較（以任務為單位，達標率差，95% bootstrap 信賴區間）", ""]
-    tasks = sorted({(r["preset"], r["cell"]) for r in runs})
+    tasks = sorted(t for t in all_tasks if t in bks)
 
     def task_hit(v, t):
         rows = [r for r in by_v[v] if (r["preset"], r["cell"]) == t]
@@ -303,10 +320,10 @@ def report(_args) -> None:
             m, lo, hi = _bootstrap(diffs)
             lines.append(f"- {names[a]} − {names[b]}：{m:+.1%}（{lo:+.1%} ~ {hi:+.1%}），{len(diffs)} 個任務")
     lines += ["", "## 每個任務", "", "| 製程 | Cell | BKS | V0 | V1 | V2 |", "|---|---|---|---|---|---|"]
-    for t in tasks:
+    for t in sorted(all_tasks):
         cells = []
         for v in VARIANTS:
-            rows = [r for r in by_v[v] if (r["preset"], r["cell"]) == t]
+            rows = [r for r in runs if r["variant"] == v and (r["preset"], r["cell"]) == t]
             cells.append(" ".join("✓" if r["hit"] else ("○" if r["pass"] else "✗") for r in rows) or "-")
         lines.append(f"| {t[0]} | {t[1]} | {bks.get(t, '-')} | " + " | ".join(cells) + " |")
     lines += ["", "✓ 達標　○ 通過驗證但未達標　✗ 未通過", ""]

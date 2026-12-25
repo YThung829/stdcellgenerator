@@ -247,6 +247,13 @@ class ActionService:
                 # A failed precondition is still data: the agent tried it here.
                 self._append_event(episode_id, operator, "rejected", adef, parsed, None, str(exc))
                 raise ServiceError(str(exc), 422) from exc
+            # The episode's compute budget holds whatever an action asked for.
+            cap, capped = cfg.time_cap, None
+            if cap and new_cfg.time_limit > cap:
+                capped = f"time_limit held at the episode's cap of {cap}s"
+            if cap and (new_cfg.time_cap != cap or new_cfg.time_limit > cap):
+                new_cfg = new_cfg.model_copy(update={"time_cap": cap,
+                                                     "time_limit": min(new_cfg.time_limit, cap)})
 
             event_id, seq = self._append_event(episode_id, operator, "action", adef, parsed,
                                                new_cfg.model_dump(), note)
@@ -257,6 +264,8 @@ class ActionService:
                 self._close(episode_id, parsed.outcome, parsed.summary)
         out = {"event_id": event_id, "seq": seq, "action": action, "version": adef.version,
                "config": new_cfg.model_dump(), "result": result}
+        if capped:
+            out["notice"] = capped
         if action == "finish":
             self._fire_finish(episode_id)
         return out
@@ -287,7 +296,10 @@ class ActionService:
         metrics["solver_objective"] = outcome.objective
         metrics["score_exact"] = sc["exact"]
         objective = sc["score"] if outcome.status in SOLVED else None
-        delta = _delta(previous, outcome.status, objective, metrics)
+        # Compared with the last solved layout; with none yet, with the last attempt,
+        # so a step that turns INFEASIBLE into a layout counts (it used to read as a baseline).
+        delta = _delta(previous, outcome.status, objective, metrics,
+                       None if previous is not None else self._last_solve(episode_id))
         self.db.execute(
             "INSERT INTO results (event_id, episode_id, status, objective, walltime, metrics, delta,"
             " verifier, artifacts, layout) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -572,10 +584,15 @@ def _strip_layout(r: dict | None) -> dict | None:
     return {k: v for k, v in r.items() if k != "layout"}
 
 
-def _delta(previous: dict | None, status: str, objective: float | None, metrics: dict) -> dict:
+def _delta(previous: dict | None, status: str, objective: float | None, metrics: dict,
+           prior_attempt: dict | None = None) -> dict:
     solved = status in SOLVED
     if previous is None:
-        return {"baseline": True, "feasible": solved}
+        if prior_attempt is None:
+            return {"baseline": True, "feasible": solved}
+        # Nothing solved before this step, but something was tried and failed.
+        return {"baseline": False, "feasible": solved, "feasibility_gained": solved,
+                "vs_seq": prior_attempt.get("seq")}
     d: dict[str, Any] = {"baseline": False, "feasible": solved,
                          "feasibility_lost": not solved, "vs_seq": previous.get("seq")}
     if solved and objective is not None and previous.get("objective") is not None:

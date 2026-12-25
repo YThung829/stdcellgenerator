@@ -114,8 +114,12 @@ def classify(delta: dict, verifier: dict) -> str:
         return "baseline"
     if delta.get("feasibility_lost"):
         return "harmful"
+    if delta.get("feasible") is False:
+        return "neutral"           # still INFEASIBLE, as it was before this step
     if verifier and verifier.get("pass") is False:
         return "harmful"
+    if delta.get("feasibility_gained"):
+        return "helpful"           # INFEASIBLE before, a verified layout now
     d = delta.get("objective")
     if d is None:
         return "neutral"

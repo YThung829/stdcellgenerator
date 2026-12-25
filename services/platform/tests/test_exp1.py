@@ -74,3 +74,16 @@ def test_exp1_pipeline(tmp_path, monkeypatch):
     X.report(None)
     text = X.REPORT.read_text(encoding="utf-8")
     assert "V1 把關" in text and "| FinFET_4T_SH | INV_X2 |" in text
+
+
+def test_citations_are_read_from_tool_calls_and_notes(platform):
+    # qwen3 answers with empty text and acts through tool calls: a scan of the
+    # reply text alone reported 0% citations in every variant.
+    svc = platform.service
+    eid = svc.create_episode(task="t", config={"cell": "INV_X1"})["id"]
+    svc.record_message(eid, "user", "Playbook:\n  [pb-0001] VERIFIED, DO x\n  [in-0002] UNPROVEN insight: y")
+    svc.record_message(eid, "assistant", "", tool_calls=[{"function": {"name": "enable_dummy_slots",
+                                                                     "arguments": {"count": 2, "note": "per pb-0001"}}}])
+    svc.execute(eid, "solve_full", {}, note="trying in-0002")
+    m = X._episode_metrics(platform, eid)
+    assert m["shown"] == 2 and m["cited"] == 2

@@ -61,8 +61,30 @@ class Platform:
         self.service.on_finish.append(lambda eid: self.knowledge.ingest(eid, self.service))
         self.service.compose_block = lambda spec, replaces, operator, eid: self.algebra.compose(
             spec, author=operator, replaces=replaces, episode_id=eid)
-        self.service.knowledge_query = lambda q, n, st: self.knowledge.query(q, n, st)
         self.service.effect_predictor = lambda st, opts: self.predictor.rank(st, opts)
+        # --- flywheel wiring (docs/flywheel-design.md): each package adds its lines under its tag ---
+        # [explicit] precision gate, attribution, data-class filtering
+        self.knowledge.service = self.service
+        self.knowledge.configure_gate(settings)  # PRECISION_*; recounts when they changed
+        # The service may pass the operator and episode: nothing confidential to the cloud, and
+        # confidential cases only inside a confidential episode.
+        self.service.knowledge_query = lambda q, n, st, operator="local_model", episode_id=None: \
+            self.knowledge.query(q, n, st, operator=operator, episode_id=episode_id)
+        # [implicit] predictor auto-retrain and promotion gate
+        self.predictor.configure(service=self.service, retrain_every=settings.predictor_retrain_every,
+                                 gate_tol=settings.predictor_gate_tol, holdout_frac=settings.predictor_holdout_frac)
+        # [weights] fine-tuned model registry
+        from cellgen_platform.weights import registry as _weights_registry
+        self.weights = _weights_registry(self)  # chat_client() uses its active model
+        # [bridge] experiment-zone runs -> episodes; dev-zone backlog
+        from cellgen_platform import bridge as _bridge
+        _bridge.ensure(self.db)
+        self.import_run = lambda run: _bridge.import_run(self, run)
+        self.devzone_backlog = lambda: _bridge.devzone_backlog(self)
+        # [flywheel] orchestrator, conformance check
+        from cellgen_platform.flywheel import Flywheel
+        self.flywheel = Flywheel(self)  # appends its on_finish hook after the ones above
+        # --- end flywheel wiring ---
         try:
             self.knowledge.bootstrap(self.rules(), self.blocks.list())
             self._algebra_pages()
@@ -81,7 +103,16 @@ class Platform:
 
     def chat_client(self, model: str | None = None) -> ChatClient:
         s = self.settings
-        return ChatClient(s.llm_base_url, model or s.llm_model, s.llm_api_key, num_ctx=s.llm_num_ctx)
+        base_url = s.llm_base_url
+        if model is None and getattr(self, "weights", None) is not None:
+            # [weights] no model asked for and a fine-tuned version is active: use it.
+            try:
+                act = self.weights.active()
+            except Exception:
+                act = None
+            if act:
+                model, base_url = act["ollama_model"], act.get("serve_url") or base_url
+        return ChatClient(base_url, model or s.llm_model, s.llm_api_key, num_ctx=s.llm_num_ctx)
 
     def rules(self) -> list[dict]:
         try:

@@ -37,6 +37,14 @@ class Settings:
     reaper_interval_seconds: float = float(
         os.environ.get("CELLGEN_REAPER_INTERVAL_SECONDS", 60))
     cors_origins: list[str] = None  # type: ignore[assignment]
+    # Where experiment runs execute: `celery` (queue only; pending without a
+    # broker), `auto` (Celery when a broker and worker answer, else in this
+    # process) or `in-process` (always here).
+    experiment_executor: str = os.environ.get("CELLGEN_EXPERIMENT_EXECUTOR", "auto")
+    # Concurrent in-process runs. A CP-SAT solve already uses several cores.
+    local_run_workers: int = int(os.environ.get("CELLGEN_LOCAL_RUN_WORKERS", 2))
+    # Import finished experiment runs into the platform as episodes (flow F9).
+    bridge_auto_import: bool = os.environ.get("CELLGEN_BRIDGE_AUTO_IMPORT", "1") not in ("0", "false", "")
 
     DEFAULT_SANDBOX_ENV = (
         "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL",
@@ -65,7 +73,7 @@ class Settings:
                 n.strip() for n in extra.split(",") if n.strip()
             ]
         if self.cors_origins is None:
-            raw = os.environ.get("CELLGEN_CORS_ORIGINS", "http://localhost:5173")
+            raw = os.environ.get("CELLGEN_CORS_ORIGINS", "http://localhost:5180,http://127.0.0.1:5180")
             self.cors_origins = [o.strip() for o in raw.split(",") if o.strip()]
         self.data_root = Path(self.data_root)
         self.engine_src = Path(self.engine_src)

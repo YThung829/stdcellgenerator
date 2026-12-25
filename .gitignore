@@ -35,3 +35,9 @@ data/platform/
 data/platform-*/
 .scratch/
 .scratch_*.log
+
+# Local runtime: start script pids/logs, night queue logs, experiment databases
+.run/
+data/night/
+data/experiments/
+data/library/

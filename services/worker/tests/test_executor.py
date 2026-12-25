@@ -227,6 +227,7 @@ class TestCancellation:
         assert result.cancelled is True
         assert result.status == "CANCELLED"
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX-only; Windows uses taskkill /T")
     def test_no_solver_process_survives_a_cancel(self, tmp_path):
         """CP-SAT spawns search workers; the group is what has to die."""
         executor = RunExecutor()

@@ -50,6 +50,9 @@ def verify(status: str, layout: dict | None, artifacts: dict | None = None,
 
     if layout is not None and status in SOLVED:
         checks["structure"] = structure_check(layout, require_routing=routed)
+    elif status in SOLVED:
+        # "Solved" with nothing to look at is not a verified layout.
+        checks["structure"] = {"pass": False, "violations": ["the solve reports a solution but has no layout"]}
     else:
         checks["structure"] = {"pass": None, "reason": "no layout"}
 
@@ -76,6 +79,8 @@ def structure_check(layout: dict, require_routing: bool = True) -> dict:
     tech = layout.get("tech", {})
     segments = layout.get("segments", [])
     placement = layout.get("placement", [])
+    if not placement:
+        violations.append("the layout has no placed transistors")
 
     # Nets that touch a transistor terminal must appear in the routing (power
     # nets are excluded: they connect through rails, not routed wires).

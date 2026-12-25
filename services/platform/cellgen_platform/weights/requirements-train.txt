@@ -1,0 +1,27 @@
+# GPU environment for the weight tier (train_qlora.py, merge_gguf.py, hf_server.py).
+# Pinned from D:\kns-core\.venv-train (Python 3.10.11, RTX 5070 Ti, CUDA 12.8), 2026-12-25.
+# Keep it separate from the platform's .venv; point CELLGEN_WEIGHTS_TRAIN_PYTHON at its python.exe.
+#
+# torch must be the CUDA build from the PyTorch index; PyPI's Windows wheel is CPU-only, so the
+# +cu128 is spelled out and a wrong index fails instead of installing it. With uv, add
+#   --index-strategy unsafe-best-match
+# (the PyTorch index also carries a few of the other packages, in fewer versions).
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+transformers==5.20.2
+peft==0.21.3
+trl==1.14.2
+bitsandbytes==0.51.0
+accelerate==1.15.0
+datasets==5.2.0
+safetensors==0.8.0
+tokenizers==0.23.3
+huggingface_hub==2.8.0
+numpy==2.2.6
+Jinja2==3.1.6
+PyYAML==6.0.5
+regex==2026.9.29
+psutil==7.2.2
+packaging==26.4
+filelock==4.1.0
+tqdm==4.70.2

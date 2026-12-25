@@ -162,7 +162,7 @@ class RunExecutor:
         for plugin in artifact.get("plugins", []):
             # Flattened: the artifact records `plugins/x.py`, and everything
             # lands in this run's own plugin directory regardless.
-            (plugin_dir / Path(plugin["path"]).name).write_text(plugin["source"])
+            (plugin_dir / Path(plugin["path"]).name).write_text(plugin["source"], encoding="utf-8")
         if (manifest := artifact.get("manifest")) is not None:
             (plugin_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
@@ -202,11 +202,11 @@ class RunExecutor:
             self._proc = subprocess.Popen(
                 cmd, cwd=engine_dir,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1,
+                text=True, bufsize=1, encoding="utf-8", errors="replace",
                 # Its own process group: CP-SAT spawns search workers, and a
                 # cancelled run must take all of them with it.
                 start_new_session=True,
-                env={**os.environ, "PYTHONUNBUFFERED": "1", "MPLBACKEND": "Agg"},
+                env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "MPLBACKEND": "Agg"},
             )
 
         proc = self._proc
@@ -235,11 +235,11 @@ class RunExecutor:
 
         run_json = spec.output_dir / "run.json"
         if run_json.is_file():
-            record = json.loads(run_json.read_text())
+            record = json.loads(run_json.read_text(encoding="utf-8", errors="replace"))
             result.status = record.get("results", {}).get(spec.cell, "")
             result.plugin_deltas = record.get("plugin_deltas", {}).get(spec.cell, [])
 
-        log_text = spec.log_path.read_text(errors="replace") if spec.log_path.is_file() else ""
+        log_text = spec.log_path.read_text(encoding="utf-8", errors="replace") if spec.log_path.is_file() else ""
         if (m := _ELAPSED.search(log_text)):
             result.metrics["solve_seconds"] = float(m.group(1))
         for name, pattern in _CPSAT_STATS.items():
@@ -250,7 +250,7 @@ class RunExecutor:
         # writes no .res, so an older one would be reported as this run's.
         res_file = spec.output_dir / "result" / f"{spec.cell}.res"
         if result.ok and res_file.is_file():
-            if (m := _OBJECTIVE.search(res_file.read_text().splitlines()[0])):
+            if (m := _OBJECTIVE.search(res_file.read_text(encoding="utf-8", errors="replace").splitlines()[0])):
                 result.objective = float(m.group(1))
 
         for key, rel in (("res", f"result/{spec.cell}.res"),
@@ -280,6 +280,15 @@ class RunExecutor:
             proc = self._proc
         if proc is None or proc.poll() is not None:
             return False
+
+        if sys.platform == "win32":
+            # No process groups on Windows: kill the tree by pid instead.
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+            try:
+                proc.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return True
 
         try:
             pgid = os.getpgid(proc.pid)

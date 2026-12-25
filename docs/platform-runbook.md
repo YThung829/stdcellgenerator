@@ -1,138 +1,263 @@
-# Agent-native 平台：啟動與操作手冊
+# 平台操作手冊（Runbook）
 
-系統分析與情境見 [platform-system-analysis.md](platform-system-analysis.md)；一頁一頁的操作說明見 [user-guide.md](user-guide.md)，模組完成度見 [platform-architecture.svg](platform-architecture.svg)。本文件只講怎麼跑起來。
+這份文件只講：怎麼裝、怎麼開、怎麼關、怎麼看健康、資料在哪、夜間佇列、出問題怎麼辦。
+設計見 [flywheel-design.md](flywheel-design.md)；每一頁怎麼用見 [user-guide.md](user-guide.md)。
 
-## 1. 一次性安裝（Windows，PowerShell）
+所有指令都在 repo 根目錄（`D:\STDcellgenerator`）的 PowerShell 裡打。
 
-```powershell
-uv venv --python 3.11 .venv
-uv pip install --python .venv\Scripts\python.exe -e "engine[dev,mcp]" -e "services/api[dev]" -e services/worker -e "services/platform[dev,mcp,analytics]"
-npm --prefix apps/web install
-```
+## 1. 安裝（第一次）
 
-* 引擎要求 Python ≥ 3.11（本機系統 Python 是 3.10，所以用 uv 建專案自己的 3.11 venv）。
-* 全部是 PyPI／npm 套件；字型（IBM Plex）以 npm 套件打包，內網離線可用。
+需要先有：
 
-## 2. 啟動
-
-```powershell
-.\scripts\start-platform.ps1
-```
-
-等同於兩個程序：
-
-```powershell
-.venv\Scripts\python.exe -X utf8 -m uvicorn cellgen_api.main:app --port 8000 --app-dir services/api
-npm --prefix apps/web run dev
-```
-
-打開 http://localhost:5173 。
-
-> **`-X utf8` 不可省略**：中文 Windows 的預設編碼是 cp950，引擎輸出的 log／結果檔會解碼失敗。
-> 平台也會替求解子程序設 `PYTHONUTF8=1`。
-
-### 環境變數（都有預設值）
-
-| 變數 | 預設 | 用途 |
+| 東西 | 為什麼 | 去哪裡拿 |
 |---|---|---|
-| `CELLGEN_PLATFORM_DATA` | `data/platform` | episode 資料庫、wiki、模型、匯出、每次求解的輸出 |
-| `CELLGEN_LLM_BASE_URL` | `http://localhost:11434/v1` | Ollama 的 OpenAI 相容端點 |
-| `CELLGEN_AGENT_MODEL` | `qwen3:8b` | 地端 agent 用的模型 |
-| `CELLGEN_LLM_NUM_CTX` | `16384` | 呼叫 Ollama 的 context 長度（走原生 `/api/chat`） |
-| `CELLGEN_LLM_REFLECTOR` | `0` | `1` 時 episode 結束後用 LLM 萃取教訓（會用到 GPU） |
-| `CELLGEN_DEFAULT_TIME_LIMIT` | `60` | 每次求解秒數上限 |
-| `CELLGEN_PLAYBOOK_THRESHOLD` | `3` | 策略升為「已驗證」需要的有效次數 |
-| `CELLGEN_PREDICTOR_MIN_SAMPLES` | `30` | 預測器開始用模型（而非經驗平均）的樣本數 |
-| `CELLGEN_EXPLORE_EPSILON` | `0.1` | agent 刻意探索非最佳動作的機率 |
-| `CELLGEN_DRC_DECK` | 空 | KLayout DRC deck（`.lydrc`）；未設定時 DRC 檢查回報 `not_configured` |
-| `CELLGEN_MAX_PARALLEL_SOLVES` | `2` | 同時求解數 |
+| Python 3.11 或 `uv` | 引擎要 3.11 以上 | python.org，或 `pip install uv` |
+| Node.js LTS | 網頁 | nodejs.org |
+| Ollama ＋ `qwen3:8b` | AI 功能（求解不需要） | ollama.com，然後 `ollama pull qwen3:8b` |
 
-## 3. 頁面
+一行安裝並啟動：
 
-| 分頁 | 做什麼 |
+```powershell
+.\scripts\start.ps1 -Install
+```
+
+它會：
+
+1. 建 `.venv`（Python 3.11）。
+2. 安裝 4 個本地套件：`engine`、`services/api`、`services/worker`、`services/platform`。
+3. 在 `apps/web` 執行 `npm install`。
+4. 接著做第 2 節的啟動。
+
+只想看它會做什麼：`.\scripts\start.ps1 -Install -DryRun`。
+
+## 2. 啟動與停止
+
+啟動：
+
+```powershell
+.\scripts\start.ps1
+```
+
+1. 檢查 Python、Node、Ollama。
+2. 開 API（port 8000）和網頁（port 5180）。
+3. 等健康檢查通過。
+4. 打開 http://localhost:5180/ 。
+
+停止：
+
+```powershell
+.\scripts\stop.ps1
+```
+
+- 只停 `start.ps1` 開的程式（記在 `.run\*.pid`）。
+- 別的程式不會被動到。
+
+常用參數：
+
+| 參數 | 意思 |
 |---|---|
-| 開發區 | （既有）沙盒＋opencode，和 agent 討論製程、寫積木、smoke、匯出 artifact |
-| 實驗區 → 批次實驗 | （既有）artifact × cells |
-| 實驗區 → 繞線參數掃描 | 解一次 placement，固定住，用多組參數只重繞線，比 objective／via／線長 |
-| 實驗區 → Netlist → Layout | 貼 SPICE／CDL subckt，存檔（可標機密），一鍵生成版面 |
-| Agent 工作台 | 開 episode；自己用 action 操作，或交給地端 agent／腳本策略；看版面、步驟、大腦建議、對話；推翻 agent 的步驟 |
-| Episodes | 所有軌跡；重播比對；事後標註目標；設為測試集 |
-| 知識庫 | 檢索、Playbook（可改寫／升降級）、規則與積木、Wiki（可編輯）、案例、模型缺口；知識體檢（lint） |
-| 訓練與評估 | 資料統計、訓練預測器、匯出 SFT／DPO／AGL／Parquet、自動探索、固定測試集評估、背景工作 |
+| `-DryRun` | 只列出步驟，不做 |
+| `-NoBrowser` | 不開瀏覽器 |
+| `-NoWeb -ApiPort 8001` | 只開 API，換 port（測試用） |
 
-## 4. 讓雲端模型（老師）接進來：MCP
+舊的 `.\scripts\start-platform.ps1` 還能用，它會轉給 `start.ps1`。
+
+Linux／WSL：`scripts/start.sh [--install] [--dry-run]`，停止用 `scripts/start.sh --stop`。
+
+## 3. 健康頁
+
+- 網址：http://localhost:8000/api/platform/health/ready
+- 網頁上：「系統狀態」那一站。
+
+每一項都告訴你三件事：
+
+- `ok`：好不好
+- `message`：現在怎樣
+- `fix`：不好的話怎麼修
+
+| 項目 | 必要 | 不好時怎麼修 |
+|---|---|---|
+| db 資料庫 | 是 | 看 `.run\api.err.log` |
+| engine 引擎 | 是 | 確認 `engine\` 在 |
+| solver 求解器 | 是 | `.\scripts\start.ps1 -Install` |
+| ollama | 否 | `ollama serve`，再 `ollama pull qwen3:8b` |
+| predictor 預測器 | 否 | 多跑幾集，飛輪會自己訓練 |
+| knowledge 知識庫 | 否 | — |
+| verifier 驗證器 | 否 | — |
+| weights 微調模型 | 否 | `.\scripts\setup-train-env.ps1` |
+| experiments 實驗區 | 否 | 用 `start.ps1` 開完整 API |
+| flywheel 飛輪 | 否 | 暫停中就按「繼續」 |
+
+`ready: true`：三個必要項目都好，就可以用。
+
+其他檢查：
+
+| 網址 | 內容 |
+|---|---|
+| `GET /api/platform/flywheel/status` | 13 個資料流各自的計數、上次執行、下次什麼時候 |
+| `POST /api/platform/flywheel/tick` | 立刻跑一輪 |
+| `GET /api/platform/check` | 一致性檢查（不變式 1、2、5、6、7） |
+| `GET /api/platform/promotions` | 所有晉升決定，和為什麼 |
+
+命令列也可以做一致性檢查：
+
+```powershell
+cd services\platform
+..\..\.venv\Scripts\python.exe -m cellgen_platform.check
+```
+
+- 有違反時，結束碼是 1。
+
+## 4. 資料在哪
+
+| 位置 | 內容 |
+|---|---|
+| `data\platform\episodes.sqlite` | 所有 episode、知識庫、預測器版本、晉升紀錄、飛輪紀錄 |
+| `data\platform\wiki\` | 知識 wiki（可以手改） |
+| `data\platform\models\` | 預測器模型 |
+| `data\platform\exports\` | SFT／DPO 匯出 |
+| `data\platform\runs\` | 每次求解的輸出 |
+| `data\experiments\exp1\` | 實驗 1 |
+| `data\library\<製程>\` | library_run 的紀錄、卡住的 cell |
+| `data\night\<日期>\` | 夜間佇列的紀錄與 `summary.md` |
+| `.run\` | `start.ps1` 開的程式的 pid 和 log |
+
+- 換資料位置：設定 `CELLGEN_PLATFORM_DATA`。
+- 機密 netlist 和機密 episode 只留在本機：
+  - 不給雲端模型；
+  - 不進匯出檔；
+  - 一致性檢查的不變式 7 會檢查這件事。
+
+## 5. 飛輪怎麼轉
+
+每集結束時：
+
+1. 知識庫先學（ingest）。
+2. 飛輪記下這一集，把到期的工作排進佇列。
+3. 背景一次做一件，不會卡住網頁。
+
+| 工作 | 什麼時候 | 設定 |
+|---|---|---|
+| 精確度探針 | 每 10 集，或按「立即執行」 | `CELLGEN_FLYWHEEL_PRECISION_EVERY` |
+| 預測器重訓（要過門檻） | 每 1 集（樣本不夠會跳過） | `CELLGEN_FLYWHEEL_PREDICTOR_EVERY` |
+| LLM 補做反思 | 預設關 | `CELLGEN_FLYWHEEL_REFLECT=1` |
+| 一致性檢查 | 每 25 集，或按「立即執行」 | `CELLGEN_FLYWHEEL_CHECK_EVERY` |
+
+`CELLGEN_FLYWHEEL_AUTO` 決定背景會不會自己轉：
+
+| 值 | 意思 |
+|---|---|
+| `1` | 一定自己轉 |
+| `0` | 只在按「立即執行」時轉 |
+| 空白（預設） | 只有主資料庫 `data\platform` 會自己轉，測試和實驗複本不會 |
+
+## 6. 夜間佇列（19:00 以後）
+
+白天不跑長實驗。
+
+先看它會跑什麼（白天也可以）：
+
+```powershell
+.\scripts\night-queue.ps1 -DryRun
+```
+
+晚上開始：
+
+```powershell
+.\scripts\night-queue.ps1 -NotBefore 19:00
+```
+
+- 加了 `-NotBefore 19:00`，白天開也會等到 19:00 才開始。
+
+| 階段 | 做什麼 | 時間上限 |
+|---|---|---|
+| a | 實驗 1 用最終程式碼重跑，再出報告 | 9 小時 |
+| b | 權重層完整微調＋評估，過門檻才啟用 | 2 小時 |
+| c | 所有到期條目的精確度探針 | 1 小時 |
+| d | 預測器重訓＋門檻 | 30 分 |
+| e | library_run 補卡住的 cell（FinFET_2M0_SH） | 2 小時 |
+| f | 一致性檢查 | 15 分 |
+
+階段 a 的注意事項：
+
+- 開跑前，舊的 `runs.jsonl`、`runs-scored.json` 會搬到 `data\experiments\exp1\runs-backup-<時間>\`。
+- 實驗 1 的紀錄 15 分鐘內還在更新時，代表可能還在跑，就不會重跑。
+- 真的要重跑：加 `-Force`。
+
+其他規則：
+
+- 一個階段失敗或逾時，後面的階段照跑。
+- 結果寫在 `data\night\<日期>\summary.md`。
+- 每個階段的完整輸出在 `<階段>.log`。
+
+常用參數：
+
+| 參數 | 意思 |
+|---|---|
+| `-Only c,d,f` | 只跑某幾個階段 |
+| `-Budget a=480` | 改某階段的上限（分鐘） |
+
+等同的 Python 指令（在 `services\platform` 裡）：
+
+```powershell
+..\..\.venv\Scripts\python.exe -m cellgen_platform.flywheel night --dry-run
+```
+
+權重層的 GPU 訓練環境（第一次）：
+
+```powershell
+.\scripts\setup-train-env.ps1
+```
+
+- 會建立 `.venv-train`。
+- 也可以沿用 `D:\kns-core\.venv-train`。
+
+## 7. 出問題怎麼辦
+
+| 症狀 | 原因 | 怎麼做 |
+|---|---|---|
+| `port 8000 已經有程式在用` | 已經開過，或別的程式佔用 | 是本平台就直接用；不是就 `-ApiPort 8001` |
+| 網頁開不起來，說 5180 被佔用 | 網頁固定用 5180（API 只允許這個來源） | 關掉佔用的程式；**不要**改用 5173（那是別的 app） |
+| 健康頁 `Ollama 沒開` | Ollama 沒啟動 | `ollama serve` |
+| 健康頁 `沒有模型 qwen3:8b` | 模型沒下載 | `ollama pull qwen3:8b` |
+| `API 開了，但平台沒有啟動成功` | 平台初始化出錯 | 看 `.run\api.err.log` 最後幾行 |
+| log 或結果檔出現 `UnicodeDecodeError`、亂碼 | 中文 Windows 預設 cp950 | 一律用 `.venv` 的 Python，設 `PYTHONUTF8=1`（腳本已經設好） |
+| 系統 Python 加 `-X utf8` 當掉 | 系統 Python 3.10 的問題 | 只用 `.venv\Scripts\python.exe` |
+| PowerShell 說不能執行腳本 | 執行原則 | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| 一致性檢查失敗 | 資料違反不變式 | 看 `GET /api/platform/check` 列出的前 20 筆；說明在 `cellgen_platform/check.py` 開頭 |
+
+## 8. 測試
+
+```powershell
+cd services\platform
+$env:PYTHONUTF8 = "1"
+..\..\.venv\Scripts\python.exe -m pytest -q tests --ignore=tests/test_engine_e2e.py
+```
+
+- 測試用假的求解器，跑完只要幾秒。
+- `test_engine_e2e.py` 用真引擎，比較慢。
+
+## 9. 進階
+
+### 9.1 讓雲端模型（老師）接進來：MCP
 
 ```powershell
 claude mcp add cellgen-platform -- D:\STDcellgenerator\.venv\Scripts\python.exe -m cellgen_platform.mcp_server
 ```
 
-MCP server 透過 HTTP 呼叫 API（API 必須在跑），操作者身分固定為 `cloud_model`；
-機密 episode 與機密 netlist 會被 API 拒絕。工具：`list_actions`、`list_cells`、`open_episode`、`act`、`episode_state`、`search_knowledge`。
+- API 要先開著。
+- 操作者身分是 `cloud_model`，機密資料會被拒絕。
 
-建議讓老師在開源 preset 上解題：
-「用 cellgen-platform 在 FinFET_4T_SH 上把 AOI22_X1 的 objective 壓到最低，每一步說明理由，最後 finish。」
+### 9.2 其他 agent
 
-## 5. 把地端模型練成專家
+AG-UI、A2A 的入口見 [agent-protocols.md](agent-protocols.md)。
 
-### 5.1 不動權重（今天就有效）
-* 每個 episode 結束 → playbook／案例自動更新 → 下一個 agent 的 context 就不同。
-* 在「訓練與評估」按「訓練新版本」→ 動作效果預測器上線，agent 每輪都會看到候選動作的預期效果。
+### 9.3 已知限制
 
-### 5.2 SFT／DPO（需要 GPU 機器）
-1. 「訓練與評估 → 蒸餾資料集」匯出 SFT JSONL 與 DPO JSONL（OpenAI messages＋tools 格式）。
-2. 在 GPU 機器上（例：Unsloth 單卡）：
-   ```python
-   from datasets import load_dataset
-   from trl import SFTConfig, SFTTrainer, DPOConfig, DPOTrainer
-   # SFT：每行有 messages 與 tools（對話式、含 tool_calls），SFTTrainer 會套 chat template
-   sft = load_dataset("json", data_files="sft-XXXX.jsonl", split="train")
-   SFTTrainer(model="Qwen/Qwen3-8B", train_dataset=sft, args=SFTConfig(output_dir="qwen3-cellgen-sft")).train()
-   # DPO：每行有 prompt / chosen / rejected（皆為 messages 清單）
-   dpo = load_dataset("json", data_files="dpo-XXXX.jsonl", split="train")
-   DPOTrainer(model="qwen3-cellgen-sft", train_dataset=dpo, args=DPOConfig(output_dir="qwen3-cellgen-dpo")).train()
-   ```
-   單卡可改用 Unsloth 載入 4-bit 模型再交給同樣的 Trainer；確切參數依你安裝的 TRL 版本調整。
-3. 轉 GGUF 後 `ollama create qwen3-cellgen -f Modelfile`，設定 `CELLGEN_AGENT_MODEL=qwen3-cellgen`。
-4. 「固定測試集評估」跑 `llm_both`，與前一版比較；有進步才上線。
-
-### 5.3 RL：Agent Lightning（Linux／WSL2＋GPU）
-* Agent Lightning v1.0 的 local runner 不支援原生 Windows，GRPO 需要 verl＋vLLM。
-* rollout 入口：`cellgen_platform.rl.agl_agent:CellGenAgent`（模型呼叫自動改走 `AGL_OPENAI_BASE_URL`，
-  reward 由驗證器決定：未通過 −1；通過 0.1～1.0 依改善幅度）。
-* 任務集：「匯出 → Agent Lightning 任務」（JSON lines，每行一個任務）。
-* Trainer 設定重點（Hydra，鍵名取自 AGL 文件）：
-  ```yaml
-  agentlightning:
-    agl_base_url: http://localhost:8080
-    local:
-      agent_class: cellgen_platform.rl.agl_agent.CellGenAgent
-      env_map: {TASK: input}
-    rollout_timeout_seconds: 1800
-    trace_aggregator: {level: trajectory}
-  actor_rollout_ref:
-    model: {path: Qwen/Qwen3-8B}
-  ```
-  rollout 機器要設 `CELLGEN_API_URL` 指向本平台。reward 事件的格式（`report_reward`）請對照部署的 AGL 版本確認，這是唯一可能要改的地方。
-
-## 6. 測試
-
-```powershell
-.venv\Scripts\python.exe -X utf8 -m pytest -q services/platform/tests -p no:asyncio
-```
-
-`test_platform.py` 用假的求解器（毫秒級），`test_engine_e2e.py` 跑真引擎解 INV_X1。
-
-## 7. 已知限制
-
-* 引擎在同一設定下不保證版面相同，只保證指標（`docs/solve-reproducibility.md`）；重播比對的是 status 與 objective。
-* `resolve_window` 只在 placement 層級放開視窗；繞線每次整體重算。
-* 引擎目前沒有輸出 GDS，DRC 要先接 GDS 輸出並提供 deck；目前驗證器做 CP-SAT 狀態＋結構檢查（開路、短路、越界、層數）。
-* 既有 worker 的取消測試在 Windows 失敗（用到 POSIX process group），平台自己的求解改用 `taskkill /T`。
-
-## 8. 積木代數（開發區 → 積木代數）
-
-* 編輯器裡寫 spec（schema `smtcell/constraint-algebra@1`），右下即時顯示驗證結果、canonical form，以及是否和現有積木同義。
-* 「存進積木庫」會寫到 `data/platform/blocks/algebra/<id>.json`。左邊點選的 built-in 會被記為「取代對象」。
-* 「開始證明」會對每個 cell 解三次：預設、關掉規則、換成積木。結果顯示在覆蓋率地圖和積木庫上。
-* agent 用 `compose_block` 動作組新積木，規則和人一樣：不合法就拒絕，缺 primitive 就記進補積木佇列。
-* 開發區的「沙盒」需要 `opencode` CLI（`npm i -g opencode-ai`，或設 `CELLGEN_OPENCODE_BIN`）。沒裝時 API 會回 503，說明缺什麼。
+- 同一設定下，引擎不保證版面相同，只保證指標。重播比對的是狀態與 objective。
+- DRC 還沒接：
+  - 需要 GDS 輸出和 deck（`CELLGEN_DRC_DECK`）；
+  - 目前「通過驗證」只含求解器、結構、邏輯 LVS。
+- 開發區沙盒需要 `opencode` CLI：
+  - 安裝：`npm i -g opencode-ai`；
+  - 沒裝時 API 回 503。

@@ -161,6 +161,13 @@ def evaluate(platform, job: Job, should_stop, *, variant: str, tasks: list[dict]
     job.summary = summarize_eval(platform, job.episodes)
     platform.db.execute("UPDATE eval_runs SET summary=?, episodes=?, status='done' WHERE id=?",
                         (dumps(job.summary), dumps(job.episodes), eval_id))
+    # F8: every evaluation is written back, so the flywheel and the UI see it next to the gate decisions.
+    try:
+        from cellgen_platform import promotions
+        promotions.record(platform.db, "eval", eval_id, "kept", f"held-out evaluation of {variant}",
+                          {"variant": variant, **job.summary})
+    except Exception:
+        logger.exception("could not record the evaluation")
 
 
 def summarize_eval(platform, episode_ids: list[str]) -> dict:

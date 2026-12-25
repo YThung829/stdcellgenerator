@@ -63,7 +63,23 @@ class FileStore(Store):
         return d / f"{safe}.json"
 
     def put(self, collection: str, doc_id: str, doc: dict) -> None:
-        self._path(collection, doc_id).write_text(json.dumps(doc, indent=2))
+        # Atomic: write a sibling then rename over. In-process experiment runs
+        # write from worker threads while requests read, and a reader must
+        # never see a half-written file.
+        import os
+        import threading
+
+        path = self._path(collection, doc_id)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps(doc, indent=2))
+        for attempt in range(50):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:  # Windows: a reader has the file open
+                if attempt == 49:
+                    raise
+                time.sleep(0.01)
 
     def get(self, collection: str, doc_id: str) -> dict | None:
         p = self._path(collection, doc_id)

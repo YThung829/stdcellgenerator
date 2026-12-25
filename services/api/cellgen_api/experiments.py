@@ -4,17 +4,26 @@ An experiment is the unit a person creates; a run is the unit that occupies a
 core. Keeping them separate is what lets a 20-cell experiment report progress,
 have one cell cancelled, and still be comparable afterwards.
 
-Dispatch goes through Celery when a broker is reachable. When it is not, runs
-are queued as ``pending`` and nothing is lost -- the API stays usable for
-browsing past results, and the plan's own note applies: a run is idempotent, so
-re-dispatching later is safe.
+Dispatch goes through Celery when a broker (and a worker) is reachable. When
+it is not, the ``executor`` setting decides:
+
+* ``celery`` -- runs are queued as ``pending`` and nothing is lost; a run is
+  idempotent, so re-dispatching later is safe;
+* ``auto`` (the API's default) or ``in-process`` -- runs execute in a small
+  thread pool inside this process (``local_executor.LocalRunPool``), with the
+  same executor, log file, cancel and artifacts as the worker.
+
+When a run finishes, ``on_finish`` callbacks get the run as one flat record
+(``bridge_record``) -- the platform imports it as an episode (flow F9).
 """
 
 from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from loguru import logger
 
@@ -44,8 +53,131 @@ class ExperimentSpec:
 
 
 class ExperimentService:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, *, executor: str = "celery", max_workers: int = 2,
+                 engine_src=None, run_root=None):
         self.store = store
+        if executor not in ("celery", "auto", "in-process"):
+            raise ValueError(f"executor must be celery, auto or in-process, not {executor!r}")
+        self.mode = executor
+        # Called with bridge_record(run) once per finished run.
+        self.on_finish: list[Callable[[dict], None]] = []
+        self._broker_cache: tuple[float, dict] = (0.0, {})
+        self._local = None
+        if executor != "celery":
+            from cellgen_api.config import settings
+            from cellgen_api.local_executor import LocalRunPool
+
+            self._local = LocalRunPool(
+                store, engine_src=Path(engine_src or settings.engine_src),
+                run_root=Path(run_root or os.environ.get("CELLGEN_RUN_ROOT", settings.data_root / "runs")),
+                max_workers=max_workers, on_finish=[self._local_finished])
+            self._close_lost_runs()
+
+    def _close_lost_runs(self) -> None:
+        """In-process runs die with the API: say so instead of showing them running for ever."""
+        for run in self.store.list(RUNS):
+            if run.get("executor") == "in-process" and run.get("status") not in TERMINAL:
+                # finish_notified: an interrupted run says nothing about the cell, so the
+                # platform must not import it as a failure.
+                self.store.put(RUNS, run["_id"], {**run, "status": FAILED, "finish_notified": True,
+                                                  "error": "API 重新啟動，這個 run 沒有跑完；請再跑一次。"})
+
+    # -- executor --------------------------------------------------------
+    def _broker(self) -> dict:
+        """Is there a broker, and a worker listening on it? Cached for 30 s."""
+        ts, info = self._broker_cache
+        if info and time.time() - ts < 30:
+            return info
+        info = {"broker": False, "workers": 0}
+        try:
+            import redis
+
+            url = os.environ.get("CELLGEN_REDIS_URL", "redis://127.0.0.1:6379/0")
+            redis.Redis.from_url(url, socket_connect_timeout=1, socket_timeout=1).ping()
+            info["broker"] = True
+            from cellgen_worker.app import app as celery_app
+
+            info["workers"] = len(celery_app.control.ping(timeout=1.0) or [])
+        except Exception as exc:
+            info["reason"] = str(exc)[:200]
+        self._broker_cache = (time.time(), info)
+        return info
+
+    def _use_local(self) -> bool:
+        if self._local is None:
+            return False
+        if self.mode == "in-process":
+            return True
+        b = self._broker()
+        return not (b["broker"] and b["workers"])
+
+    def executor_info(self) -> dict:
+        """Which executor new runs go to: ``celery`` or ``in-process`` (or ``none``)."""
+        b = self._broker() if self.mode != "in-process" else {"broker": None, "workers": None}
+        if self._use_local():
+            kind = "in-process"
+        elif self.mode == "celery" and not b.get("broker"):
+            kind = "none"
+        else:
+            kind = "celery"
+        out = {"kind": kind, "mode": self.mode, "broker": b.get("broker"), "workers": b.get("workers")}
+        if self._local is not None:
+            out.update({k: v for k, v in self._local.info().items() if k != "kind"})
+        return out
+
+    def is_live_local(self, run_id: str) -> bool:
+        return self._local is not None and self._local.is_live(run_id)
+
+    def wait_local(self, run_id: str, timeout: float | None = None) -> None:
+        if self._local is not None:
+            self._local.wait(run_id, timeout)
+
+    def shutdown(self) -> None:
+        if self._local is not None:
+            self._local.shutdown()
+
+    # -- finished runs -> on_finish (the platform bridge) ------------------
+    def bridge_record(self, run: dict) -> dict:
+        """A run with its experiment's fields, flat: what the platform bridge imports."""
+        exp = self.store.get(EXPERIMENTS, run.get("experiment_id", "")) or {}
+        artifact = None
+        if exp.get("artifact_id"):
+            doc = self.store.get("artifacts", exp["artifact_id"])
+            artifact = (doc or {}).get("artifact")
+        return {
+            "id": run["_id"], "experiment_id": run.get("experiment_id"),
+            "experiment_name": exp.get("name", ""), "preset": exp.get("preset"),
+            "cell": run.get("cell"), "status": run.get("solver_status") or run.get("status"),
+            "run_status": run.get("status"), "objective": run.get("objective"),
+            "walltime": run.get("walltime"), "metrics": run.get("metrics") or {},
+            "overrides": exp.get("overrides") or [], "max_time": exp.get("max_time"),
+            "artifact_id": exp.get("artifact_id"), "artifact": artifact,
+            "output_dir": run.get("output_dir"), "artifacts": run.get("artifacts") or {},
+            "error": run.get("error", ""),
+        }
+
+    def _notify(self, run: dict) -> None:
+        if not self.on_finish or run.get("finish_notified"):
+            return
+        self.store.put(RUNS, run["_id"], {**run, "finish_notified": True})
+        record = self.bridge_record(run)
+        for hook in self.on_finish:
+            try:
+                hook(record)
+            except Exception:
+                logger.exception(f"[{run['_id']}] on_finish hook failed")
+
+    def _local_finished(self, run: dict) -> None:
+        self._notify(self.store.get(RUNS, run["_id"]) or run)
+
+    def _sync_finished(self, runs: list[dict]) -> None:
+        """Runs a Celery worker finished: notify on first sight (idempotent)."""
+        if not self.on_finish:
+            return
+        for r in runs:
+            if r.get("status") in TERMINAL and not r.get("finish_notified") \
+                    and not self.is_live_local(r["_id"]):
+                self._notify(r)
 
     # -- creation --------------------------------------------------------
     def create(self, spec: ExperimentSpec) -> dict:
@@ -98,6 +230,9 @@ class ExperimentService:
             "max_time": experiment["max_time"],
             "artifact": artifact,
         }
+        if self._use_local():
+            self._local.submit(payload)
+            return
         try:
             from cellgen_worker.tasks import solve
 
@@ -116,10 +251,16 @@ class ExperimentService:
             self.store.put(RUNS, run_id, {**record, "celery_task_id": async_result.id})
         except Exception as exc:
             # No broker, or no worker package installed. The run stays pending
-            # rather than being lost, and says why.
-            logger.warning(f"[{run_id}] not dispatched ({exc}); left pending")
+            # rather than being lost, and says why -- or, with a local pool,
+            # runs here instead.
             record = self.store.get(RUNS, run_id) or {}
             self.store.put(RUNS, run_id, {**record, "dispatch_error": str(exc)})
+            if self._local is not None:
+                logger.warning(f"[{run_id}] Celery dispatch failed ({exc}); running in-process")
+                self._broker_cache = (0.0, {})
+                self._local.submit(payload)
+                return
+            logger.warning(f"[{run_id}] not dispatched ({exc}); left pending")
 
     # -- reading ---------------------------------------------------------
     def get(self, experiment_id: str) -> dict | None:
@@ -127,6 +268,7 @@ class ExperimentService:
         if experiment is None:
             return None
         runs = self.runs_of(experiment_id)
+        self._sync_finished(runs)
         return {**experiment, "runs": runs, "status": self._roll_up(runs)}
 
     def list(self) -> list[dict]:
@@ -146,7 +288,10 @@ class ExperimentService:
         return sorted(runs, key=lambda r: r.get("cell", ""))
 
     def run(self, run_id: str) -> dict | None:
-        return self.store.get(RUNS, run_id)
+        record = self.store.get(RUNS, run_id)
+        if record is not None:
+            self._sync_finished([record])
+        return record
 
     @staticmethod
     def _roll_up(runs: list[dict]) -> str:
@@ -179,6 +324,8 @@ class ExperimentService:
             raise KeyError(f"no such run: {run_id}")
         if record.get("status") in TERMINAL:
             return record
+        if self._local is not None and self._local.cancel(run_id):
+            return self.store.get(RUNS, run_id) or record
 
         flagged = self._flag_cancel(run_id)
         if record.get("status") == PENDING and not flagged:

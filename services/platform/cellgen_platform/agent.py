@@ -4,7 +4,7 @@ Talks to any OpenAI-compatible chat endpoint -- Ollama (``qwen3:8b`` by
 default), or Agent Lightning's API gateway during RL training (when
 ``AGL_OPENAI_BASE_URL`` is set the agent uses it, which is the only change
 AGL needs). Every tool call goes through ``ActionService.execute`` with
-``operator="local_model"``; every message is stored in the dialogue layer.
+``operator="local_model"`` (``cloud_model`` when the model is cloud-served); every message is stored in the dialogue layer.
 
 Each turn the agent is given:
 
@@ -160,6 +160,119 @@ class ChatClient:
         return out
 
 
+CLOUD_PREFIXES_DEFAULT = "claude,gpt,gemini"
+
+
+def is_cloud_model(model: str | None) -> bool:
+    """Is this model served from the cloud? Then it acts as operator ``cloud_model``.
+
+    ``CELLGEN_AGENT_CLOUD=1`` forces it (an OpenAI-compatible base URL pointing
+    at a cloud provider); otherwise the model name's prefix decides
+    (``CELLGEN_CLOUD_MODEL_PREFIXES``, comma-separated, default claude,gpt,gemini).
+    """
+    if os.environ.get("CELLGEN_AGENT_CLOUD", "0") == "1":
+        return True
+    name = (model or "").strip().lower()
+    if "/" in name:                     # "anthropic/claude-..." or "openrouter/gpt-..."
+        name = name.rsplit("/", 1)[-1]
+    prefixes = os.environ.get("CELLGEN_CLOUD_MODEL_PREFIXES", CLOUD_PREFIXES_DEFAULT)
+    return any(name.startswith(p.strip().lower()) for p in prefixes.split(",") if p.strip())
+
+
+def operator_for_model(model: str | None) -> str:
+    return "cloud_model" if is_cloud_model(model) else "local_model"
+
+
+class ScriptedLLM:
+    """A ChatClient stand-in that plays back a fixed list of turns (tests, demos).
+
+    Each item is ``(tool, args)``, ``(tool, args, text)``, a plain string (a
+    reply with no tool call), or an OpenAI-shaped assistant message dict.
+    Once the list is used up it answers "done" with no tool call.
+    """
+
+    def __init__(self, turns: list, model: str = "scripted"):
+        self.turns = list(turns)
+        self.model = model
+        self.last_usage: dict = {}
+        self.seen: list[list[dict]] = []
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3, **kw) -> dict:
+        self.seen.append(list(messages))
+        if not self.turns:
+            return {"role": "assistant", "content": "done", "tool_calls": None}
+        t = self.turns.pop(0)
+        if isinstance(t, str):
+            return {"role": "assistant", "content": t, "tool_calls": None}
+        if isinstance(t, dict):
+            return {"role": "assistant", **t}
+        name, args, *rest = t
+        return {"role": "assistant", "content": rest[0] if rest else "",
+                "tool_calls": [{"id": f"call_{uuid.uuid4().hex[:8]}", "type": "function",
+                                "function": {"name": name, "arguments": json.dumps(args or {})}}]}
+
+    def complete(self, prompt: str) -> str:
+        return self.chat([{"role": "user", "content": prompt}]).get("content") or ""
+
+
+class ReplayLLM:
+    """A ChatClient stand-in that replays a recorded episode's assistant turns.
+
+    Reads the dialogue layer (``messages``) of ``episode_id``: each ``chat``
+    returns the next recorded assistant message with its tool calls, whatever
+    the prompt. Used for offline tests and demos (no model, no GPU). When the
+    recording runs out it answers with no tool call.
+    """
+
+    def __init__(self, db, episode_id: str):
+        self.episode_id = episode_id
+        self.model = f"replay:{episode_id}"
+        self.last_usage: dict = {}
+        rows = db.query("SELECT content, tool_calls FROM messages WHERE episode_id=? AND role='assistant'"
+                        " ORDER BY seq", (episode_id,))
+        self.turns = []
+        for r in rows:
+            calls = r["tool_calls"]
+            if isinstance(calls, str):
+                try:
+                    calls = json.loads(calls)
+                except ValueError:
+                    calls = None
+            self.turns.append({"role": "assistant", "content": r["content"] or "", "tool_calls": calls or None})
+        self.total = len(self.turns)
+
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3, **kw) -> dict:
+        if not self.turns:
+            return {"role": "assistant", "content": "(replay ended)", "tool_calls": None}
+        return dict(self.turns.pop(0))
+
+    def complete(self, prompt: str) -> str:
+        return self.chat([]).get("content") or ""
+
+
+def nudge_for(state: dict) -> str:
+    """A short, state-based push back when the model wants to stop with nothing verified."""
+    last = state.get("last_result") or {}
+    status = last.get("status")
+    ov = (state.get("config") or {}).get("overrides") or {}
+    relaxed = (state.get("config") or {}).get("disabled_builtins") or []
+    dummies = int(ov.get("insert_num_db") or 0)
+    head = "還沒有通過驗證的版面，還有步數；"
+    if not last:
+        return head + "先呼叫 solve_full 求解一次。"
+    if relaxed:
+        return head + f"有規則被放寬（{', '.join(relaxed)}）：先 restore_rule，再 solve_full。"
+    if status == "INFEASIBLE" and dummies < 2:
+        return head + "可試 enable_dummy_slots count 2，再 solve_full。"
+    if status == "INFEASIBLE":
+        return head + "可試 set_hint 換擺放、unfix_instances 放開固定，或 relax_rule 找出卡住的規則。"
+    if status in ("UNKNOWN", "ERROR"):
+        return head + "可試 solve_full 帶較長的 time_limit，或先 solve_placement_only 再 route_with_placement。"
+    if status in ("OPTIMAL", "FEASIBLE"):
+        return head + "求解成功但驗證沒過：用 run_verifier 看哪一項失敗，再 route_with_placement 或 solve_full。"
+    return head + "可試 solve_full。"
+
+
 class ScriptedPolicy:
     """A deterministic baseline: solve, then try the predictor's best moves, keep what helps."""
 
@@ -223,10 +336,14 @@ def _restore(service, episode_id: str, cfg: dict, op: str) -> None:
             service.execute(episode_id, "set_solver_option", {"key": key, "value": ov[key]}, op, note="undo")
 
 
+_ENTRY_ID = re.compile(r"\[((?:pb|in)-[\w.-]+)\]")
+
+
 class LocalAgent:
     def __init__(self, service, knowledge, predictor, client: ChatClient, *,
                  max_steps: int = 12, epsilon: float = 0.1, use_explicit: bool = True,
-                 use_implicit: bool = True):
+                 use_implicit: bool = True, operator: str | None = None,
+                 max_nudges: int | None = None):
         self.service = service
         self.knowledge = knowledge
         self.predictor = predictor
@@ -235,6 +352,15 @@ class LocalAgent:
         self.epsilon = epsilon
         self.use_explicit = use_explicit
         self.use_implicit = use_implicit
+        # A cloud-served model acts as cloud_model end to end: no confidential
+        # episodes, no confidential knowledge in its briefing.
+        self.operator = operator or operator_for_model(getattr(client, "model", ""))
+        # Early-abandon guard: how many times a finish with nothing verified is
+        # pushed back while budget remains (CELLGEN_AGENT_NUDGES, 0 = off).
+        self.max_nudges = int(os.environ.get("CELLGEN_AGENT_NUDGES", "2")) if max_nudges is None else max_nudges
+        self.nudges = 0
+        self._on_event = None
+        self.last_briefing: dict = {}
         # An ablation must remove the brain, not only its briefing: without the
         # explicit brain there is no query_knowledge, without the implicit one
         # no predict_effects.
@@ -242,33 +368,91 @@ class LocalAgent:
                        ({"predict_effects"} if not use_implicit else set())
         self.tools = [t for t in A.tool_schemas() if t["function"]["name"] not in self.blocked]
 
+    def _emit(self, kind: str, **data) -> None:
+        if self._on_event is not None:
+            try:
+                self._on_event(kind, data)
+            except Exception:
+                logger.exception(f"agent event hook failed on {kind}")
+
+    def _predictor_version(self):
+        if self.predictor is None:
+            return None
+        v = getattr(self.predictor, "active_version", None)
+        if v is None or callable(v):
+            v = getattr(self.predictor, "_version", None)
+        return v
+
     def brief(self, episode_id: str) -> str:
         st = self.service.state(episode_id)
         parts = [st["summary"]]
+        # The turn the brief is shown at, so what was shown can be attributed (KNS P6).
+        turn = sum(1 for e in self.service.events(episode_id) if e["kind"] == "action")
+        shown: list[str] = []
+        ranking: list[dict] = []
         if self.use_explicit and self.knowledge is not None:
-            parts.append(self.knowledge.context_for_agent(st))
+            ctx = self.knowledge.context_for_agent(st, episode_id=episode_id, turn=turn,
+                                                   operator=self.operator)
+            shown = list(dict.fromkeys(_ENTRY_ID.findall(ctx)))
+            parts.append(ctx)
         if self.use_implicit and self.predictor is not None and st["last_result"]:
             ranking = [r for r in self.predictor.rank(st) if r["score"] is not None][:4]
-            if ranking:
-                if random.random() < self.epsilon:
-                    pick = random.choice(A.CANDIDATES)
-                    parts.append(f"Exploration this turn: consider {pick[0]} {json.dumps(pick[1])} even if unranked.")
-                parts.append("Effect predictor (expected relative objective change; negative is better):")
-                for r in ranking:
-                    parts.append(f"  {r['chain']}: {r['expected_rel_delta']:+.1%} "
-                                 f"(P feasible {r['p_feasible']}, {r['source']})"
-                                 if r["expected_rel_delta"] is not None else f"  {r['chain']}: unknown")
+            if ranking and hasattr(self.predictor, "log_shown"):
+                self.predictor.log_shown(episode_id, turn, ranking)
+        self.last_briefing = {"turn": turn, "shown_entry_ids": shown,
+                              "predictor_version": self._predictor_version() if ranking else None,
+                              "ranking": [r.get("chain") or r.get("action") for r in ranking]}
+        self._emit("briefing", **self.last_briefing)
+        if ranking:
+            if random.random() < self.epsilon:
+                pick = random.choice(A.CANDIDATES)
+                parts.append(f"Exploration this turn: consider {pick[0]} {json.dumps(pick[1])} even if unranked.")
+            parts.append("Effect predictor (expected relative objective change; negative is better):")
+            for r in ranking:
+                parts.append(f"  {r['chain']}: {r['expected_rel_delta']:+.1%} "
+                             f"(P feasible {r['p_feasible']}, {r['source']})"
+                             if r["expected_rel_delta"] is not None else f"  {r['chain']}: unknown")
         return "\n\n".join(parts)
 
+    def _premature_finish(self, episode_id: str, step: int) -> str | None:
+        """The early-abandon guard: a nudge if this finish should be pushed back, else None.
+
+        qwen3:8b often calls finish before trying anything useful. With no
+        verified layout and budget left, the finish is refused (at most
+        ``max_nudges`` times per run) and the model is told what to try.
+        """
+        if self.nudges >= self.max_nudges or step >= self.max_steps - 1:
+            return None
+        st = self.service.state(episode_id)
+        best = st.get("best_result")
+        if best and (best.get("verifier") or {}).get("pass"):
+            return None
+        self.nudges += 1
+        return nudge_for(st)
+
     def run(self, episode_id: str, task: str, run: AgentRun | None = None, should_stop=lambda: False,
-            close_on_stop: bool = True) -> None:
+            close_on_stop: bool = True, on_event=None) -> None:
         """Work the episode until finish, the step limit, or a stop request.
 
         A stop from a background job closes the episode (nobody is there to
         continue it). A stop from the workbench (close_on_stop=False) leaves it
         open: the person who pressed stop takes over from the same state.
+
+        ``on_event(kind, data)`` is told what happens, for streaming (AG-UI):
+        ``briefing``, ``step_started``, ``text``, ``tool_call``, ``tool_result``,
+        ``nudge``, ``step_finished``.
         """
+        self._on_event = on_event
+        self._should_stop = should_stop
+        self.nudges = 0
+        try:
+            self._run(episode_id, task, run, should_stop, close_on_stop)
+        finally:
+            self._on_event = None
+
+    def _run(self, episode_id, task, run, should_stop, close_on_stop) -> None:
         svc = self.service
+        op = self.operator
         msgs = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": f"Task: {task}\n\nCurrent situation:\n{self.brief(episode_id)}"}]
         for m in msgs:
@@ -276,60 +460,82 @@ class LocalAgent:
         for step in range(self.max_steps):
             if should_stop():
                 if close_on_stop:
-                    svc.close(episode_id, "abandoned", "stopped by user", "local_model")
+                    svc.close_with_best(episode_id, "stopped by user", op)
                 return
-            reply = self.client.chat(msgs, self.tools)
-            usage = getattr(self.client, "last_usage", None) or {}
-            if usage.get("prompt_tokens") and usage.get("num_ctx") and usage["prompt_tokens"] > 0.9 * usage["num_ctx"]:
-                # Past this point Ollama drops the oldest tokens -- the system prompt first.
-                logger.warning(f"[{episode_id}] prompt {usage['prompt_tokens']} tokens near context {usage['num_ctx']}")
-                if run:
-                    run.log.append(f"warning: prompt {usage['prompt_tokens']} tokens near the {usage['num_ctx']} context")
-            content = _strip_think(reply.get("content") or "")
-            calls = reply.get("tool_calls") or []
-            svc.record_message(episode_id, "assistant", content, tool_calls=calls or None, model=self.client.model)
-            msgs.append({"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})})
+            self._emit("step_started", turn=step + 1)
+            if self._step(episode_id, step, msgs, run):
+                self._emit("step_finished", turn=step + 1)
+                return
+            self._emit("step_finished", turn=step + 1)
+        if should_stop() and not close_on_stop:
+            return  # stopped during the last turn: the person who pressed stop owns the episode
+        svc.close_with_best(episode_id, "stopped by user" if should_stop() else f"step limit {self.max_steps} reached", op)
+
+    def _step(self, episode_id: str, step: int, msgs: list[dict], run: AgentRun | None) -> bool:
+        """One agent turn. True when the run is over (finished or the episode closed)."""
+        svc = self.service
+        op = self.operator
+        reply = self.client.chat(msgs, self.tools)
+        if self._should_stop():
+            return False  # stop pressed while the model was thinking: do not act on its answer
+        usage = getattr(self.client, "last_usage", None) or {}
+        if usage.get("prompt_tokens") and usage.get("num_ctx") and usage["prompt_tokens"] > 0.9 * usage["num_ctx"]:
+            # Past this point Ollama drops the oldest tokens -- the system prompt first.
+            logger.warning(f"[{episode_id}] prompt {usage['prompt_tokens']} tokens near context {usage['num_ctx']}")
             if run:
-                run.steps = step + 1
-                run.log.append(f"assistant: {content[:200]}" + (f" [{len(calls)} tool call(s)]" if calls else ""))
-            if not calls:
-                if svc.episode(episode_id)["status"] == "open":
-                    msgs.append({"role": "user", "content": "Use a tool, or call finish if you are done."})
-                    svc.record_message(episode_id, "user", msgs[-1]["content"])
-                    continue
-                return
-            for call in calls:
-                fn = call.get("function", {})
-                name = fn.get("name", "")
-                try:
-                    args = fn.get("arguments") or {}
-                    args = json.loads(args) if isinstance(args, str) else args
-                    if name in self.blocked:
-                        raise ValueError(f"{name} is not available in this run")
-                    out = svc.execute(episode_id, name, args, "local_model", note=content[:500])
+                run.log.append(f"warning: prompt {usage['prompt_tokens']} tokens near the {usage['num_ctx']} context")
+        content = _strip_think(reply.get("content") or "")
+        calls = reply.get("tool_calls") or []
+        svc.record_message(episode_id, "assistant", content, tool_calls=calls or None, model=self.client.model)
+        msgs.append({"role": "assistant", "content": content, **({"tool_calls": calls} if calls else {})})
+        if content:
+            self._emit("text", content=content)
+        if run:
+            run.steps = step + 1
+            run.log.append(f"assistant: {content[:200]}" + (f" [{len(calls)} tool call(s)]" if calls else ""))
+        if not calls:
+            if svc.episode(episode_id)["status"] == "open":
+                msgs.append({"role": "user", "content": "Use a tool, or call finish if you are done."})
+                svc.record_message(episode_id, "user", msgs[-1]["content"])
+                return False
+            return True
+        done = False
+        for call in calls:
+            fn = call.get("function", {})
+            name = fn.get("name", "")
+            cid = call.get("id") or f"call_{uuid.uuid4().hex[:6]}"
+            raw_args = fn.get("arguments") or {}
+            self._emit("tool_call", id=cid, name=name,
+                       args=raw_args if isinstance(raw_args, str) else json.dumps(raw_args, ensure_ascii=False))
+            out = None
+            try:
+                args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                if name in self.blocked:
+                    raise ValueError(f"{name} is not available in this run")
+                nudge = self._premature_finish(episode_id, step) if name == "finish" else None
+                if nudge:
+                    # Not executed: the finish is pushed back with what to try next.
+                    payload = {"action": "finish", "refused": True, "nudge": nudge}
+                    svc.note(episode_id, f"early-abandon guard: {nudge}", op)
+                    self._emit("nudge", text=nudge)
+                else:
+                    out = svc.execute(episode_id, name, args, op, note=content[:500])
                     payload = _compact(out)
                     if (out.get("result") or {}).get("status"):
                         payload["state"] = self.brief(episode_id)
-                except Exception as exc:
-                    payload = {"error": str(exc)[:800]}
-                text = json.dumps(payload, ensure_ascii=False, default=str)[:6000]
-                cid = call.get("id") or f"call_{uuid.uuid4().hex[:6]}"
-                msgs.append({"role": "tool", "tool_call_id": cid, "name": name, "content": text})
-                svc.record_message(episode_id, "tool", text, tool_call_id=cid, name=name)
-                if run:
-                    run.log.append(f"tool {name}: {text[:200]}")
-                if name == "finish" and "error" not in payload:
-                    return
-        # Out of steps. A verified layout found on the way is still the
-        # episode's result: close with it rather than calling the work abandoned.
-        best = svc.state(episode_id)["best_result"]
-        if best and best["verifier"].get("pass"):
-            svc.close(episode_id, "success",
-                      f"step limit {self.max_steps} reached; best verified objective {best['objective']}"
-                      f" (step {best['seq']})", "local_model")
-        else:
-            svc.close(episode_id, "abandoned", f"step limit {self.max_steps} reached, nothing verified",
-                      "local_model")
+            except Exception as exc:
+                payload = {"error": str(exc)[:800]}
+            text = json.dumps(payload, ensure_ascii=False, default=str)[:6000]
+            msgs.append({"role": "tool", "tool_call_id": cid, "name": name, "content": text})
+            svc.record_message(episode_id, "tool", text, tool_call_id=cid, name=name)
+            self._emit("tool_result", id=cid, name=name, payload={k: v for k, v in payload.items() if k != "state"},
+                       out=out)
+            if run:
+                run.log.append(f"tool {name}: {text[:200]}")
+            if name == "finish" and "error" not in payload and not payload.get("refused"):
+                done = True
+                break
+        return done
 
 
 def _strip_think(text: str) -> str:

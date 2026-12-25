@@ -115,6 +115,7 @@ def recount(data_dir: Path, dry_run: bool = False) -> dict:
                      " AND tags NOT LIKE '%replay%' ORDER BY created_at")
     for r in eps:
         k.ingest(r["id"], p.service)
+    stats["precision"] = k.recompute_precision()  # fired/correct/bound/data class, with probe trials kept
     rows = p.db.query("SELECT status, COUNT(*) n FROM playbook WHERE action IS NOT NULL GROUP BY status")
     stats.update({"episodes": len(eps), "action_entries": {r["status"]: r["n"] for r in rows}})
     return stats

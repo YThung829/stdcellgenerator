@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 from loguru import logger
@@ -51,12 +51,26 @@ def sse(data: str, event: str | None = None) -> str:
 
 
 async def follow(run_id: str, log_path: Path | None,
-                 idle_timeout: float = 300.0) -> AsyncIterator[str]:
-    """Yield SSE frames: the log so far, then each new line as it arrives."""
+                 idle_timeout: float = 300.0,
+                 is_live: Callable[[], bool] | None = None,
+                 poll: float = 0.5) -> AsyncIterator[str]:
+    """Yield SSE frames: the log so far, then each new line as it arrives.
+
+    ``is_live`` is given for a run executing in this process (no broker): the
+    lines then come from tailing the log file until the run ends.
+    """
+    offset = 0
     if log_path is not None and log_path.is_file():
-        history = log_path.read_text(errors="replace")
+        raw = log_path.read_bytes()
+        offset = len(raw)
+        history = raw.decode("utf-8", errors="replace")
         if history.strip():
             yield sse(history.rstrip("\n"), event="history")
+
+    if is_live is not None and log_path is not None:
+        async for frame in _tail(log_path, offset, is_live, idle_timeout, poll):
+            yield frame
+        return
 
     client = None
     pubsub = None
@@ -107,3 +121,36 @@ async def follow(run_id: str, log_path: Path | None,
                     await closer.aclose()
                 except Exception:
                     pass
+
+
+async def _tail(path: Path, offset: int, is_live: Callable[[], bool],
+                idle_timeout: float, poll: float) -> AsyncIterator[str]:
+    """Follow a file another thread is appending to, until the run stops."""
+    buf = b""
+    quiet = 0.0
+    while True:
+        live = is_live()
+        chunk = b""
+        if path.is_file():
+            with open(path, "rb") as fh:
+                fh.seek(offset)
+                chunk = fh.read()
+            offset += len(chunk)
+        if chunk:
+            quiet = 0.0
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for line in lines:
+                yield sse(line.decode("utf-8", errors="replace").rstrip("\r"))
+        elif not live:
+            if buf:
+                yield sse(buf.decode("utf-8", errors="replace").rstrip("\r"))
+            yield sse("", event="end")
+            return
+        else:
+            quiet += poll
+            if quiet >= idle_timeout:
+                yield sse("", event="end")
+                return
+            yield ": keepalive\n\n"
+        await asyncio.sleep(poll)

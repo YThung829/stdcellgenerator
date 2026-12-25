@@ -15,7 +15,11 @@ module adds the language half, following *Agentic Context Engineering*
   under-extracts, too many degrade; default here is 2).
 * **Curator** -- an LLM turns the critique into delta operations. Only ``ADD``
   of a new *insight* bullet is allowed: text is never rewritten by a model,
-  which is what keeps detail from collapsing over many updates.
+  which is what keeps detail from collapsing over many updates. An ADD that
+  names a valid action (``"action": {"name", "params"}``, checked against the
+  action registry) becomes a ``pb-`` action entry instead: KNS found that only
+  lessons naming a concrete action help, and only those can be replayed
+  through the verifier by the precision gate.
 * **Merge** -- plain code, no model. ADDs are validated (condition tags must
   come from the known vocabulary), de-duplicated against existing insights
   under the same condition, and appended; tags become counter increments.
@@ -81,10 +85,15 @@ Turn the reflection below into delta operations on the playbook. Rules:
 * "conditions" must be chosen from this vocabulary (the state in which the insight applies):
 {vocabulary}
 * "content" is one or two sentences, concrete and actionable, at most 300 characters.
+* If the lesson is "do this action here", add "action": the exact action and parameters, from this list:
+{actions}
+  Only a lesson that names a concrete action can be checked by replaying it; it will be shown to
+  operators only after replays verify it. Leave "action" out when the lesson names no single action.
 * Return at most 2 operations. If the reflection has no reusable lesson, return an empty list.
 
 Answer with one JSON object and nothing else:
-{{"reasoning": "...", "operations": [{{"type": "ADD", "conditions": ["size:medium"], "content": "..."}}]}}
+{{"reasoning": "...", "operations": [{{"type": "ADD", "conditions": ["size:medium"], "content": "...",
+  "action": {{"name": "enable_dummy_slots", "params": {{"count": 2}}}}}}]}}
 
 Reflection:
 {reflection}
@@ -92,6 +101,24 @@ Reflection:
 Existing bullets under related conditions:
 {existing}
 """
+
+# Actions a lesson may not name as action memory: they end or reset the episode.
+NOT_MEMORABLE = ("finish", "load_cell")
+
+
+def action_menu(registry: dict) -> str:
+    """One line per action a lesson may name: ``name {param: type, ...}`` (no queries, no finish)."""
+    lines = []
+    for name, adef in registry.items():
+        if adef.readonly or name in NOT_MEMORABLE:
+            continue
+        props = adef.params.model_json_schema().get("properties", {})
+        parts = []
+        for key, spec in props.items():
+            kind = spec.get("type") or "/".join(str(a.get("type")) for a in spec.get("anyOf", []) if a.get("type"))
+            parts.append(f"{key}: {kind or 'any'}")
+        lines.append(f"  {name} {{{', '.join(parts)}}}")
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ parsing

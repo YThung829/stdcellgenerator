@@ -253,6 +253,19 @@ class SandboxService:
     def list_artifacts(self) -> list[dict]:
         return self.store.list(ARTIFACTS)
 
+    def artifacts_for_platform(self) -> list[dict]:
+        """Artifacts flattened for the platform's block library.
+
+        The store nests the files under ``artifact``; ``BlockLibrary`` reads
+        ``plugins`` at the top level next to ``_id`` and ``name``.
+        """
+        out = []
+        for doc in self.list_artifacts():
+            inner = doc.get("artifact") or {}
+            out.append({**inner, **{k: v for k, v in doc.items() if k != "artifact"},
+                        "plugins": inner.get("plugins", doc.get("plugins", []))})
+        return out
+
     def get_artifact(self, artifact_id: str) -> Artifact | None:
         doc = self.store.get(ARTIFACTS, artifact_id)
         return Artifact.from_dict(doc["artifact"]) if doc else None

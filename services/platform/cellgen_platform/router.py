@@ -284,7 +284,9 @@ def knowledge_search(request: Request, q: str, limit: int = 10, episode_id: str 
 
 @router.get("/knowledge/playbook")
 def playbook(request: Request):
-    return {"entries": P(request).knowledge.playbook(), "threshold": P(request).knowledge.threshold}
+    # Each entry carries fired, correct, precision, precision_lb, verified, data_class, probed_at.
+    k = P(request).knowledge
+    return {"entries": k.playbook(), "threshold": k.threshold, "gate": k.gate_info()}
 
 
 class EntryEdit(BaseModel):
@@ -387,11 +389,13 @@ def ingest(episode_id: str, request: Request):
 # ------------------------------------------------------------ implicit brain
 @router.get("/predictor")
 def predictor_info(request: Request):
+    """Versions with status (candidate/active/rejected/retired), eval and promoted_at; active_version."""
     return P(request).predictor.info()
 
 
 @router.post("/predictor/train")
 def predictor_train(request: Request):
+    """Train a candidate and gate it: adds {version, status, reason, metrics} to the old fields."""
     p = P(request)
     return p.predictor.train(p.service)
 
@@ -399,7 +403,8 @@ def predictor_train(request: Request):
 @router.get("/predictor/rank/{episode_id}")
 def predictor_rank(episode_id: str, request: Request):
     p = P(request)
-    return {"ranking": p.predictor.rank(_call(p.service.state, episode_id))}
+    ranking = p.predictor.rank(_call(p.service.state, episode_id))
+    return {"ranking": ranking, "version": next((r["version"] for r in ranking if r.get("version")), None)}
 
 
 @router.get("/datasets/summary")
@@ -644,3 +649,12 @@ def algebra_prove(body: ProveIn, request: Request):
 
     job = p.jobs.start("proof", len(body.cells), run)
     return job.view()
+
+
+# Endpoint packages in cellgen_platform/routes/ (one file each). Paths that
+# must sit at the server root (A2A's agent card) go on root_router, which the
+# API app mounts next to `router`.
+from cellgen_platform.routes import include_all as _include_all  # noqa: E402
+
+root_router = APIRouter(tags=["platform"])
+_include_all(router, root_router)

@@ -53,7 +53,8 @@ async def lifespan(app: FastAPI):
     app.state.service = service
     # Shares the store with the sandbox service: an artifact exported from a
     # workspace is what an experiment runs.
-    app.state.experiments = ExperimentService(store)
+    app.state.experiments = ExperimentService(
+        store, executor=settings.experiment_executor, max_workers=settings.local_run_workers)
     # The agent-native platform (Action API, episodes, brains, local agent).
     # Optional: the studio keeps working if its package is not installed.
     app.state.platform = None
@@ -61,8 +62,11 @@ async def lifespan(app: FastAPI):
         from cellgen_platform.config import settings as platform_settings
         from cellgen_platform.platform import Platform
 
-        app.state.platform = Platform(platform_settings, artifacts=service.list_artifacts)
+        # Exported sandbox artifacts appear in the platform's block library.
+        app.state.platform = Platform(platform_settings, artifacts=service.artifacts_for_platform)
         logger.info(f"platform up: data={platform_settings.data_dir}")
+        if settings.bridge_auto_import:
+            install_bridge(app)
     except ImportError:
         logger.info("cellgen_platform not installed; /api/platform disabled")
     except Exception:
@@ -77,11 +81,30 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        app.state.experiments.shutdown()
         reaper.cancel()
         with suppress(asyncio.CancelledError):
             await reaper
     # Leave sandboxes running: an API restart should not destroy a user's work.
     logger.info("API shutting down; sandboxes left as-is")
+
+
+def install_bridge(app: FastAPI) -> None:
+    """Finished experiment runs become platform episodes (flow F9), best effort."""
+
+    def import_finished(run: dict) -> None:
+        platform = getattr(app.state, "platform", None)
+        if platform is None or run.get("run_status") == "cancelled":
+            return
+        try:
+            from cellgen_platform import bridge
+
+            eid = bridge.import_run(platform, run)
+            logger.info(f"[{run['id']}] imported as episode {eid}")
+        except Exception:
+            logger.exception(f"[{run.get('id')}] bridge import failed; the run is unaffected")
+
+    app.state.experiments.on_finish.append(import_finished)
 
 
 app = FastAPI(title="CellGenerator Studio API", version="0.1.0", lifespan=lifespan)
@@ -95,9 +118,11 @@ app.add_middleware(
 
 
 try:
+    from cellgen_platform.router import root_router as platform_root_router
     from cellgen_platform.router import router as platform_router
 
     app.include_router(platform_router)
+    app.include_router(platform_root_router)
 except ImportError:  # pragma: no cover - optional package
     pass
 
@@ -318,6 +343,12 @@ async def create_experiment(body: CreateExperiment, request: Request):
         raise HTTPException(404, str(exc)) from exc
 
 
+@app.get("/api/experiments/executor")
+async def experiment_executor(request: Request):
+    """Where new runs execute: `celery` (a worker answers) or `in-process` (this API)."""
+    return await asyncio.to_thread(experiments(request).executor_info)
+
+
 @app.get("/api/experiments")
 async def list_experiments(request: Request):
     return experiments(request).list()
@@ -365,9 +396,12 @@ async def stream_run_log(run_id: str, request: Request):
     if run is None:
         raise HTTPException(404, f"no such run: {run_id}")
 
-    log_path = run.get("artifacts", {}).get("log")
+    svc = experiments(request)
+    log_path = (run.get("artifacts") or {}).get("log") or run.get("log_path")
+    local = run.get("executor") == "in-process"
     return StreamingResponse(
-        follow(run_id, Path(log_path) if log_path else None),
+        follow(run_id, Path(log_path) if log_path else None,
+               is_live=(lambda: svc.is_live_local(run_id)) if local else None),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

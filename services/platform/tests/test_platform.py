@@ -209,6 +209,9 @@ def _improve(svc, n=3):
 
 
 def test_playbook_counts_and_promotes_with_evidence(svc, platform):
+    # An action is promoted only past the precision gate (KNS P7); 3 of 3 has a
+    # Wilson lower bound of 0.44, so the gate is lowered to that here.
+    platform.knowledge.min_support, platform.knowledge.min_precision = 3, 0.4
     _improve(svc, 3)
     entries = platform.knowledge.playbook()
     e = next(x for x in entries if "set_objective_weights" in x["action"])
@@ -645,3 +648,35 @@ def test_logical_lvs_covers_cfet_and_qfet():
     unnamed = copy.deepcopy(QFET_NAND2)
     del unnamed["layer_names"]
     assert lvs_check(unnamed, "QFET")["pass"] is None
+
+
+# ------------------------------------------------- integration regressions
+def test_a_solve_without_a_layout_is_not_verified():
+    from cellgen_platform import verifier as V
+    assert V.verify("OPTIMAL", None)["pass"] is False
+    assert V.verify("OPTIMAL", {"placement": [], "segments": []}, routed=False)["pass"] is False
+    # An unsolved run has nothing to check: that is the solver's verdict alone.
+    assert V.verify("INFEASIBLE", None)["checks"]["structure"]["pass"] is None
+
+
+def test_query_action_passes_the_operator_to_the_knowledge_base(svc):
+    seen = []
+    svc.knowledge_query = lambda q, n, st, operator="local_model", episode_id=None: \
+        seen.append((operator, episode_id)) or {"hits": []}
+    eid = svc.create_episode(operator="cloud_model", config={"cell": "INV_X1"})["id"]
+    svc.execute(eid, "query_knowledge", {"query": "via cost"}, operator="cloud_model")
+    assert seen == [("cloud_model", eid)]
+
+
+def test_confidential_episodes_do_not_train_the_predictor(svc, platform):
+    from cellgen_platform.predictor import build_samples, count_samples
+
+    for secret in (False, True):
+        eid = svc.create_episode(config={"cell": "INV_X1"}, confidential=secret)["id"]
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "set_objective_weights", {"via_cost": 1})
+        svc.execute(eid, "solve_full", {})
+        svc.execute(eid, "finish", {"outcome": "success"})
+    samples = build_samples(svc)
+    assert len(samples) == 1 == count_samples(platform.db)
+    assert svc.episode(samples[0]["episode"])["confidential"] in (0, False)

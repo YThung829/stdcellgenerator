@@ -34,7 +34,7 @@ from cellgen_platform.db import Database, dumps, loads, now
 from cellgen_platform.modelconfig import ModelConfig, loosened_rules, parse_option_value
 from cellgen_platform.runner import SolverRunner
 
-OPERATORS = ("human", "cloud_model", "local_model", "auto_explore", "replay")
+OPERATORS = ("human", "cloud_model", "local_model", "auto_explore", "replay", "script")
 SOLVED = {"OPTIMAL", "FEASIBLE"}
 
 
@@ -92,11 +92,12 @@ class ActionService:
              parent_id, dumps(tags or [])))
         return self.episode(eid)
 
-    def episode(self, episode_id: str, *, full: bool = False) -> dict:
+    def episode(self, episode_id: str, *, full: bool = False, operator: str | None = None) -> dict:
         ep = self.db.one("SELECT * FROM episodes WHERE id=?", (episode_id,))
         if ep is None:
             raise ServiceError(f"no episode {episode_id}", 404)
         ep = _decode_episode(ep)
+        self._check_access(ep, operator)
         if full:
             ep["events"] = self.events(episode_id)
             ep["messages"] = self.messages(episode_id)
@@ -139,18 +140,21 @@ class ActionService:
             out.append(ev)
         return out
 
-    def messages(self, episode_id: str) -> list[dict]:
+    def messages(self, episode_id: str, operator: str | None = None) -> list[dict]:
+        if operator is not None:
+            self.episode(episode_id, operator=operator)
         rows = self.db.query("SELECT * FROM messages WHERE episode_id=? ORDER BY seq", (episode_id,))
         for r in rows:
             r["tool_calls"] = loads(r["tool_calls"])
         return rows
 
     # --------------------------------------------------------------- state
-    def state(self, episode_id: str) -> dict:
+    def state(self, episode_id: str, operator: str | None = None) -> dict:
         """Fold the events: the current config and the latest solution."""
-        ep = self.db.one("SELECT initial_config FROM episodes WHERE id=?", (episode_id,))
+        ep = self.db.one("SELECT initial_config, confidential FROM episodes WHERE id=?", (episode_id,))
         if ep is None:
             raise ServiceError(f"no episode {episode_id}", 404)
+        self._check_access(ep, operator)
         cfg = loads(ep["initial_config"])
         row = self.db.one("SELECT config_after FROM events WHERE episode_id=? AND config_after IS NOT NULL"
                           " ORDER BY seq DESC LIMIT 1", (episode_id,))
@@ -217,7 +221,7 @@ class ActionService:
     def execute(self, episode_id: str, action: str, params: dict | None = None,
                 operator: str = "human", note: str = "") -> dict:
         self._check_operator(operator)
-        ep = self.episode(episode_id)
+        ep = self.episode(episode_id, operator=operator)
         if ep["status"] != "open":
             raise ServiceError(f"episode {episode_id} is {ep['status']}; open a new one", 409)
         try:
@@ -271,10 +275,11 @@ class ActionService:
         return out
 
     def _solve_and_record(self, episode_id: str, event_id: int, cfg: ModelConfig,
-                          previous: dict | None) -> dict:
+                          previous: dict | None, outcome=None) -> dict:
+        # `outcome` given: a solve that already ran elsewhere (record_external).
         self.progress[episode_id] = f"solving {cfg.cell} (limit {cfg.time_limit}s)"
         try:
-            outcome = self.runner.solve(cfg)
+            outcome = outcome if outcome is not None else self.runner.solve(cfg)
         except Exception as exc:
             # A crash is an outcome too: record it so the step is not left
             # without a result (and so the failure is training data).
@@ -365,7 +370,8 @@ class ActionService:
                 response = {"hits": [], "note": "explicit brain not loaded"}
             else:
                 st = self.state(eid)
-                response = self.knowledge_query(parsed.query, parsed.limit, st)
+                # The operator decides the data class it may see (nothing confidential to the cloud).
+                response = self.knowledge_query(parsed.query, parsed.limit, st, operator=operator, episode_id=eid)
         elif adef.name == "run_verifier":
             last = self._last_solve(eid)
             response = {"verifier": None, "note": "nothing solved yet"} if not last else {
@@ -378,7 +384,10 @@ class ActionService:
             if self.effect_predictor is None:
                 response = {"ranking": [], "note": "predictor not trained yet"}
             else:
-                response = {"ranking": self.effect_predictor(st, {})}
+                ranking = self.effect_predictor(st, {})
+                # Which predictor version answered (None: empirical means or the rule).
+                response = {"ranking": ranking, "version": next(
+                    (r.get("version") for r in ranking if r.get("version") is not None), None)}
         else:  # pragma: no cover
             raise ServiceError(f"unhandled query {adef.name}")
         event_id, seq = self._append_event(eid, operator, "query", adef, parsed, None, note)
@@ -410,7 +419,7 @@ class ActionService:
         pair from an expert, which becomes a DPO preference pair.
         """
         self._check_operator(operator)
-        ep = self.episode(episode_id)
+        ep = self.episode(episode_id, operator=operator)
         self._append_event(episode_id, operator, "override", None,
                            {"rejected": rejected, "chosen": chosen}, None, note)
         # On a closed episode (the agent already finished) the judgement is
@@ -422,12 +431,12 @@ class ActionService:
         return {"overridden": True, "executed": False}
 
     def note(self, episode_id: str, text: str, operator: str = "human") -> dict:
-        self.episode(episode_id)
+        self.episode(episode_id, operator=operator)
         eid, seq = self._append_event(episode_id, operator, "note", None, {}, None, text)
         return {"event_id": eid, "seq": seq}
 
     def take_over(self, episode_id: str, operator: str = "human") -> dict:
-        ep = self.episode(episode_id)
+        ep = self.episode(episode_id, operator=operator)
         if ep["status"] != "open":
             raise ServiceError("episode is closed")
         if "taken_over" not in (ep.get("tags") or []):
@@ -448,12 +457,24 @@ class ActionService:
 
     def close(self, episode_id: str, outcome: str, summary: str = "", operator: str = "human") -> dict:
         """Close without going through the `finish` action (UI 'abandon', agent step limit)."""
-        ep = self.episode(episode_id)
+        ep = self.episode(episode_id, operator=operator)
         if ep["status"] == "open":
             self._append_event(episode_id, operator, "verdict", None, {"outcome": outcome}, None, summary)
             self._close(episode_id, outcome, summary)
             self._fire_finish(episode_id)
         return self.episode(episode_id)
+
+    def close_with_best(self, episode_id: str, reason: str, operator: str = "human") -> dict:
+        """Close an episode that ends early (stop button, step limit, cancel).
+
+        A verified layout found on the way is still its result, so it closes as a
+        success with that layout instead of throwing the work away.
+        """
+        best = self._best_solve(episode_id)
+        if best and best["verifier"].get("pass"):
+            return self.close(episode_id, "success", f"{reason}; best verified objective {best['objective']}"
+                              f" (step {best['seq']})", operator)
+        return self.close(episode_id, "abandoned", f"{reason}, nothing verified", operator)
 
     def relabel(self, episode_id: str, hindsight_goal: str) -> dict:
         """Hindsight relabeling: record what the episode actually achieved."""
@@ -486,6 +507,65 @@ class ActionService:
                 hook(episode_id)
             except Exception:
                 logger.exception(f"finish hook failed for {episode_id}")
+
+    # ------------------------------------------------------------ external
+    def record_external(self, *, cell: str, preset: str, config: dict | None, outcome,
+                        operator: str = "script", tags: list[str] | None = None, task: str = "",
+                        split: str = "train", artifact_id: str | None = None,
+                        confidential: bool = False) -> str:
+        """Record a solve that ran outside the platform (an experiment run, flow F9).
+
+        The same path as an in-platform solve: a ``solve_full`` event carrying
+        the config, then ``_solve_and_record`` with the given outcome (verifier,
+        score, delta, model gaps, features), then close, so the ``on_finish``
+        hooks fire. ``outcome`` is a ``SolveOutcome`` or a dict of its fields
+        (``layout`` optional; parsed from ``artifacts["res"]`` when present).
+        A solved outcome without layout files is recorded as unverified.
+        """
+        from cellgen_platform.runner import SolveOutcome
+
+        tags = list(tags or [])
+        if artifact_id and f"artifact:{artifact_id}" not in tags:
+            tags.append(f"artifact:{artifact_id}")
+        ep = self.create_episode(task=task or f"external run: {cell} on {preset}", operator=operator,
+                                 config={**(config or {}), "cell": cell, "preset": preset},
+                                 split=split, confidential=confidential, tags=tags)
+        eid = ep["id"]
+        cfg = ModelConfig(**ep["initial_config"])
+        if not isinstance(outcome, SolveOutcome):
+            o = dict(outcome or {})
+            arts = {k: v for k, v in (o.get("artifacts") or {}).items() if v and Path(str(v)).is_file()}
+            layout = o.get("layout")
+            if layout is None and arts.get("res"):
+                try:
+                    from cellgen_platform.layout import metal_layers, parse_res
+                    layout = parse_res(Path(arts["res"]).read_text(encoding="utf-8", errors="replace"),
+                                       metal_layers(self.engine_src, cfg.preset))
+                except Exception:  # a malformed .res must not lose the result
+                    logger.exception(f"[{eid}] could not parse {arts['res']}")
+            status = str(o.get("status") or "ERROR").upper()
+            outcome = SolveOutcome(run_id=str(o.get("run_id") or ""), status=status, ok=status in SOLVED,
+                                   objective=o.get("objective"), walltime=o.get("walltime"),
+                                   metrics=dict(o.get("metrics") or {}), artifacts=arts, layout=layout,
+                                   error=str(o.get("error") or ""))
+        adef = A.get("solve_full" if cfg.enable_routing else "solve_placement_only")
+        with self._episode_lock(eid):
+            event_id, _ = self._append_event(eid, operator, "action", adef, adef.params(),
+                                             cfg.model_dump(), "external run")
+            result = self._solve_and_record(eid, event_id, cfg, None, outcome=outcome)
+            verdict = result["verifier"]
+            if not (outcome.layout or {}).get("placement") and verdict.get("pass"):
+                # Nothing to check the layout against: never count it as verified.
+                verdict = {**verdict, "pass": False,
+                           "checks": {**verdict.get("checks", {}),
+                                      "layout_files": {"pass": False, "reason": "no layout files from the run"}}}
+                self.db.execute("UPDATE results SET verifier=? WHERE event_id=?", (dumps(verdict), event_id))
+            solved = result["status"] in SOLVED
+            summary = (f"external run {outcome.run_id}: {result['status']}"
+                       + (f", score {result['objective']}" if result["objective"] is not None else ""))
+            self._close(eid, "success" if solved else "abandoned", summary)
+        self._fire_finish(eid)
+        return eid
 
     # -------------------------------------------------------------- replay
     def replay(self, episode_id: str, operator: str = "replay") -> dict:
@@ -559,6 +639,13 @@ class ActionService:
     def _check_operator(operator: str) -> None:
         if operator not in OPERATORS:
             raise ServiceError(f"unknown operator {operator!r}; one of {OPERATORS}")
+
+    @staticmethod
+    def _check_access(ep, operator: str | None) -> None:
+        """Confidential episodes are never shown to, or acted on by, a cloud model (F12)."""
+        if operator == "cloud_model" and ep is not None and bool(ep["confidential"]):
+            raise ServiceError("這是機密設計，雲端模型不能存取（confidential episode: not available to cloud models）",
+                               403)
 
 
 # ------------------------------------------------------------------ helpers

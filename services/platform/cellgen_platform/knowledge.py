@@ -19,6 +19,23 @@ Four stores, one retrieval call:
 ``query`` searches all four (SQLite FTS5 for text, cosine for cases) and also
 returns the playbook entries whose condition matches the *current* state --
 that is the context the local agent is given.
+
+The precision gate (KNS P7, docs/flywheel-design.md F3): a model follows a
+stored action whether it is right or wrong, so co-occurrence counts are not
+enough. An action entry (``pb-*``) keeps ``fired`` (its counted observations
+plus precision-probe trials, ``cellgen_platform.precision``) and ``correct``
+(helpful observations plus probe successes); it is promoted, and shown as
+VERIFIED, only with ``fired >= min_support`` and a 95% Wilson lower bound on
+``correct / fired`` of at least ``min_precision``. Briefings rank by that
+bound, then by support (ranking by support alone did worse than random).
+Free-text insights (``in-*``) are never VERIFIED: they are shown, at most two,
+as UNPROVEN.
+
+Attribution (KNS P6, F4): every id a briefing shows is written to
+``brief_log``; when the episode closes, the ids its operator cited are marked.
+Data class (F12): an entry with evidence from a confidential episode is
+``confidential`` and never reaches a ``cloud_model`` operator, and neither do
+cases or wiki pages of confidential episodes.
 """
 
 from __future__ import annotations
@@ -61,6 +78,58 @@ fails the verifier. What remains is placement and width.
 4. Nothing after 4: finish as abandoned. Do not relax a rule to get a layout; it will not verify.
 """
 SOLVED = {"OPTIMAL", "FEASIBLE"}
+
+CITE_RE = re.compile(r"\b((?:pb|in)-\d{4})\b")     # cited with or without brackets
+EP_RE = re.compile(r"\bep_[0-9a-f]{10}\b")
+CLOUD_OPERATORS = ("cloud_model",)                  # operators that must never see confidential data
+CONFIDENTIAL, GENERAL = "confidential", "general"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS brief_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts          REAL NOT NULL,
+    episode_id  TEXT NOT NULL,
+    turn        INTEGER,
+    entry_id    TEXT NOT NULL,              -- pb-/in- id, or a case's episode id
+    kind        TEXT NOT NULL,              -- verified | avoid | unproven | case | not_briefed
+    operator    TEXT,
+    cited       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS brief_log_episode ON brief_log(episode_id);
+CREATE INDEX IF NOT EXISTS brief_log_entry ON brief_log(entry_id);
+CREATE TABLE IF NOT EXISTS precision_probes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id      TEXT NOT NULL,
+    episode_id    TEXT NOT NULL,            -- the episode the replayed state was recorded in
+    state_seq     INTEGER NOT NULL,         -- the solve whose resulting state was replayed
+    probe_episode TEXT,                     -- the probe's own episode (tags probe, probe:<entry>)
+    outcome       TEXT NOT NULL,            -- helpful | harmful | neutral (trials), noop | error (not counted)
+    score_before  REAL,
+    score_after   REAL,
+    status_before TEXT,
+    status_after  TEXT,
+    detail        TEXT NOT NULL DEFAULT '{}',
+    run_at        REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS precision_probes_entry ON precision_probes(entry_id);
+CREATE TABLE IF NOT EXISTS knowledge_meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+"""
+PLAYBOOK_COLUMNS = (("fired", "INTEGER NOT NULL DEFAULT 0"), ("correct", "INTEGER NOT NULL DEFAULT 0"),
+                    ("precision_lb", "REAL NOT NULL DEFAULT 0"),
+                    ("data_class", f"TEXT NOT NULL DEFAULT '{GENERAL}'"), ("probed_at", "REAL"),
+                    ("verified", "INTEGER NOT NULL DEFAULT 0"))
+
+
+def wilson_lower(k: int, n: int, z: float = 1.96) -> float:
+    """95% Wilson score lower bound on a proportion k/n (0 when n is 0); KNS ``passes_precision``."""
+    if not n:
+        return 0.0
+    p = k / n
+    d = 1 + z * z / n
+    return max(0.0, (p + z * z / (2 * n) - z * (p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d)
 
 
 # ------------------------------------------------------------- conditions
@@ -135,7 +204,8 @@ class Knowledge:
     def __init__(self, db: Database, wiki_dir: Path, *, threshold: int = 3,
                  engine_version: str = "unknown", llm=None, reflector_rounds: int = 2,
                  max_insights: int = 150, dedup_threshold: float = 0.8, similarity=None,
-                 gated: bool = True):
+                 gated: bool = True, precision_gate: bool = True, min_support: int = 5,
+                 min_precision: float = 0.8, lower_bound: bool = True):
         self.db = db
         self.wiki_dir = Path(wiki_dir)
         self.threshold = threshold
@@ -148,6 +218,203 @@ class Knowledge:
         # False only for the ACE-style ablation (experiment 1): reflector tags
         # count without verifier backing and new insights go live at once.
         self.gated = gated
+        # KNS P7 precision gate (applies only when gated): settings PRECISION_*.
+        self.precision_gate = precision_gate
+        self.min_support = min_support
+        self.min_precision = min_precision
+        self.lower_bound = lower_bound
+        self.service = None  # set by the platform; reflect_pending reads full episodes through it
+        self._ensure_schema()
+
+    # ------------------------------------------------------- precision gate
+    def _ensure_schema(self) -> None:
+        for stmt in SCHEMA.split(";"):
+            if stmt.strip():
+                self.db.execute(stmt)
+        have = {r["name"] for r in self.db.query("PRAGMA table_info(playbook)")}
+        for name, decl in PLAYBOOK_COLUMNS:
+            if name not in have:
+                try:
+                    self.db.execute(f"ALTER TABLE playbook ADD COLUMN {name} {decl}")
+                except Exception as exc:  # another process added it first
+                    if "duplicate column" not in str(exc):
+                        raise
+
+    @property
+    def gate_on(self) -> bool:
+        """The precision gate is in force (never in the ungated ablation)."""
+        return bool(self.gated and self.precision_gate)
+
+    def configure_gate(self, settings) -> None:
+        """Take PRECISION_* from the platform settings; recount when they changed since last time."""
+        self.precision_gate = bool(getattr(settings, "precision_gate", self.precision_gate))
+        self.min_support = int(getattr(settings, "precision_min_support", self.min_support))
+        self.min_precision = float(getattr(settings, "precision_min", self.min_precision))
+        self.lower_bound = bool(getattr(settings, "precision_lower_bound", self.lower_bound))
+        cfg = dumps(self.gate_info())
+        row = self.db.one("SELECT value FROM knowledge_meta WHERE key='gate'")
+        healed = self._heal()           # cheap; keeps invariants 2 and 5 true from startup on
+        if row is None or row["value"] != cfg or healed["counts_dropped"] or healed["entries"]:
+            self.recompute_precision()
+            self.db.execute("INSERT OR REPLACE INTO knowledge_meta (key, value) VALUES ('gate', ?)", (cfg,))
+
+    def gate_info(self) -> dict:
+        return {"on": self.gate_on, "min_support": self.min_support, "min_precision": self.min_precision,
+                "lower_bound": self.lower_bound, "threshold": self.threshold}
+
+    def _bound(self, r: dict) -> float:
+        if self.lower_bound:
+            return float(r.get("precision_lb") or 0.0)
+        return r["correct"] / r["fired"] if r.get("fired") else 0.0
+
+    def _passes_gate(self, r: dict) -> bool:
+        return (r.get("fired") or 0) >= self.min_support and self._bound(r) >= self.min_precision - 1e-12
+
+    def _is_verified(self, r: dict) -> bool:
+        """VERIFIED is earned: active, and (gate on) an action past the precision gate."""
+        if r["status"] != "active":
+            return False
+        if self.gate_on:
+            return bool(r["action"]) and self._passes_gate(r)
+        return r["helpful"] >= self.threshold
+
+    def _status_for(self, r: dict) -> str:
+        if r["status"] == "retired":
+            return "retired"
+        h, x = r["helpful"], r["harmful"]
+        if self.gate_on and r["action"]:
+            # KNS P7: an action is promoted only once its precision is measured and high enough.
+            if (r.get("correct") or 0) >= self.threshold and self._passes_gate(r):
+                return "active"
+        elif h >= self.threshold and h > x:
+            return "active"
+        if x >= self.threshold and x > 2 * h:
+            return "avoid"
+        if not self.gated and r["action"] is None:
+            return "active"  # ungated ablation: an insight is live from the start
+        return "candidate"
+
+    def _data_class(self, r: dict) -> str:
+        """Confidential when any episode behind the entry (evidence, log, probes) is confidential."""
+        eps = {ev.get("episode") for ev in loads(r["evidence"], []) or [] if isinstance(ev, dict)}
+        eps |= {x["episode_id"] for x in self.db.query(
+            "SELECT DISTINCT episode_id FROM playbook_log WHERE entry_id=? AND episode_id IS NOT NULL", (r["id"],))}
+        for x in self.db.query("SELECT episode_id, probe_episode FROM precision_probes WHERE entry_id=?", (r["id"],)):
+            eps |= {x["episode_id"], x["probe_episode"]}
+        eps = sorted(e for e in eps if e)
+        for i in range(0, len(eps), 500):
+            chunk = eps[i:i + 500]
+            if self.db.one(f"SELECT 1 FROM episodes WHERE confidential=1 AND id IN ({','.join('?' * len(chunk))})"
+                           " LIMIT 1", chunk):
+                return CONFIDENTIAL
+        return GENERAL
+
+    def _refresh(self, pid: str, reason: str = "count", *, keep_status: bool = False,
+                 record: bool = True) -> dict | None:
+        """Recompute fired / correct / precision_lb / data_class, then status and verified."""
+        r = self.db.one("SELECT * FROM playbook WHERE id=?", (pid,))
+        if r is None:
+            return None
+        was_verified = bool(r.get("verified"))
+        p = self.db.one("SELECT COUNT(*) AS n, COALESCE(SUM(outcome='helpful'), 0) AS k FROM precision_probes"
+                        " WHERE entry_id=? AND outcome IN ('helpful','harmful','neutral')", (pid,))
+        r["fired"] = r["helpful"] + r["harmful"] + r["neutral"] + int(p["n"] or 0)
+        r["correct"] = r["helpful"] + int(p["k"] or 0)
+        r["precision_lb"] = round(wilson_lower(r["correct"], r["fired"]), 4)
+        r["data_class"] = self._data_class(r)
+        if not keep_status:
+            new = self._status_for(r)
+            if new != r["status"]:
+                self.db.execute("UPDATE playbook SET status=? WHERE id=?", (new, pid))
+                self._log(pid, "STATUS", {"from": r["status"], "to": new}, None)
+                r["status"] = new
+        r["verified"] = int(self._is_verified(r))
+        self.db.execute("UPDATE playbook SET fired=?, correct=?, precision_lb=?, data_class=?, verified=? WHERE id=?",
+                        (r["fired"], r["correct"], r["precision_lb"], r["data_class"], r["verified"], pid))
+        if record and bool(r["verified"]) != was_verified:
+            self._record_promotion(r, "promoted" if r["verified"] else "demoted", reason)
+        return r
+
+    def _record_promotion(self, r: dict, decision: str, reason: str) -> None:
+        from cellgen_platform import promotions
+        bar = f"{self.min_precision:.2f}"
+        why = (f"精確度下界 {r['precision_lb']:.2f}（{r['fired']} 次中 {r['correct']} 次對），"
+               f"門檻：至少 {self.min_support} 次、下界 ≥ {bar}；狀態 {r['status']}；觸發：{reason}")
+        metrics = {"fired": r["fired"], "correct": r["correct"], "precision_lb": r["precision_lb"],
+                   "status": r["status"], "data_class": r["data_class"], **self.gate_info()}
+        for attempt in (0, 1):
+            try:
+                promotions.record(self.db, "knowledge", r["id"], decision, why, metrics)
+                return
+            except Exception as exc:
+                if attempt or "no such table" not in str(exc):
+                    logger.warning(f"promotion record for {r['id']} failed: {exc}")
+                    return
+                for stmt in promotions.SCHEMA.split(";"):  # its table cache can be stale; create it here
+                    if stmt.strip():
+                        self.db.execute(stmt)
+
+    def recompute_precision(self, record: bool = True) -> dict:
+        """Recompute fired, correct, precision_lb, data_class (and status, verified) for every entry,
+        after bringing the stored counts back to invariants 2 and 5 (``_heal``)."""
+        healed = self._heal()
+        for row in self.db.query("SELECT id FROM playbook ORDER BY id"):
+            self._refresh(row["id"], reason="recompute", record=record)
+        rows = self.db.query("SELECT status, verified, data_class FROM playbook WHERE action IS NOT NULL")
+        return {"action_entries": len(rows), "verified": sum(1 for r in rows if r["verified"]),
+                "active": sum(1 for r in rows if r["status"] == "active"),
+                "confidential": sum(1 for r in rows if r["data_class"] == CONFIDENTIAL), "gate": self.gate_info(),
+                "healed": healed}
+
+    def _heal(self) -> dict:
+        """Drop what the counts must not hold: cases and counts of test-split episodes (moved to
+        test after they were ingested), and repeated counts of one entry in one episode (counted
+        before ``_count`` kept to once per episode). Each dropped count is logged as UNCOUNT."""
+        test = {r["id"] for r in self.db.query("SELECT id FROM episodes WHERE split='test'")}
+        cases = 0
+        if test:
+            cases = self.db.execute("DELETE FROM cases WHERE episode_id IN"
+                                    " (SELECT id FROM episodes WHERE split='test')").rowcount or 0
+        merged = set()                         # refine() folded these counts together: leave them be
+        for r in self.db.query("SELECT entry_id, detail FROM playbook_log WHERE op='MERGE'"):
+            merged |= {r["entry_id"], (loads(r["detail"], {}) or {}).get("into")}
+        seen, drop = set(), []
+        for r in self.db.query("SELECT id, entry_id, episode_id, detail FROM playbook_log WHERE op='COUNT' ORDER BY id"):
+            if r["entry_id"] in merged:
+                continue
+            d = loads(r["detail"], {}) or {}
+            key = (r["entry_id"], r["episode_id"], d.get("source") or "solve")
+            if r["episode_id"] in test:
+                drop.append((r, d, "test split"))
+            elif r["episode_id"] and key in seen:
+                drop.append((r, d, "repeat in one episode"))
+            else:
+                seen.add(key)
+        touched = set()
+        for r, d, why in drop:
+            pid, eid = r["entry_id"], r["episode_id"]
+            col = {"helpful": "helpful", "harmful": "harmful"}.get(d.get("verdict"), "neutral")
+            row = self.db.one("SELECT evidence FROM playbook WHERE id=?", (pid,))
+            if row is not None:
+                ev = loads(row["evidence"], []) or []
+                for i in range(len(ev) - 1, -1, -1):
+                    x = ev[i]
+                    if (isinstance(x, dict) and x.get("episode") == eid and x.get("seq") == d.get("seq")
+                            and (x.get("source") or "solve") == (d.get("source") or "solve")):
+                        del ev[i]
+                        break
+                self.db.execute(f"UPDATE playbook SET {col}=MAX(0, {col}-1), evidence=? WHERE id=?", (dumps(ev), pid))
+                touched.add(pid)
+            self.db.execute("DELETE FROM playbook_log WHERE id=?", (r["id"],))
+            self._log(pid, "UNCOUNT", {"why": why, **d}, eid)
+        if test:                               # evidence of test episodes with no COUNT row behind it
+            for row in self.db.query("SELECT id, evidence FROM playbook"):
+                ev = loads(row["evidence"], []) or []
+                kept = [x for x in ev if not (isinstance(x, dict) and x.get("episode") in test)]
+                if len(kept) != len(ev):
+                    self.db.execute("UPDATE playbook SET evidence=? WHERE id=?", (dumps(kept), row["id"]))
+                    touched.add(row["id"])
+        return {"cases_dropped": cases, "counts_dropped": len(drop), "entries": sorted(touched)}
 
     # ------------------------------------------------------------ bootstrap
     def bootstrap(self, rules: list[dict], blocks: list[dict]) -> None:
@@ -202,9 +469,16 @@ class Knowledge:
         ep = service.episode(episode_id, full=True)
         if "replay" in ep.get("tags", []):
             return {"skipped": "replay"}
+        if "probe" in ep.get("tags", []):
+            # A precision probe is already counted as a trial (precision_probes), not as an observation.
+            return {"skipped": "probe"}
+        # Attribution is measurement, not learning: marked on every split.
+        cited = self.mark_citations(ep)
         if ep.get("split") == "test":
-            # Held-out evaluation episodes must not teach the brain the exam.
-            return {"skipped": "test split"}
+            # Held-out evaluation episodes must not teach the brain the exam (nor stay a case,
+            # if the episode was moved to test after it was ingested).
+            self.db.execute("DELETE FROM cases WHERE episode_id=?", (episode_id,))
+            return {"skipped": "test split", "cited": cited}
         ops = Counter()
         prev_named = None
         cfg = ep["initial_config"]
@@ -229,7 +503,7 @@ class Knowledge:
         self._record_case(ep, service)
         self.refresh_pages()
         self.reindex()
-        out = {"episode": episode_id, "ops": dict(ops)}
+        out = {"episode": episode_id, "ops": dict(ops), "cited": cited}
         if self.llm is not None:
             try:
                 out["reflection"] = self.reflect(ep)
@@ -259,7 +533,8 @@ class Knowledge:
             op = "add"
         else:
             op = "count"
-        self._count(row["id"], verdict, episode_id, ev["seq"])
+        if not self._count(row["id"], verdict, episode_id, ev["seq"]):
+            op = "repeat"      # already counted in this episode (invariant 5: once per episode)
         return {"id": row["id"], "op": op}
 
     @staticmethod
@@ -278,20 +553,8 @@ class Knowledge:
         return action_key(ev["action"], ev["params"]), ev["action"]
 
     def _promote(self, pid: str) -> None:
-        r = self.db.one("SELECT helpful, harmful, status, action FROM playbook WHERE id=?", (pid,))
-        if r["status"] in ("retired",):
-            return
-        if r["helpful"] >= self.threshold and r["helpful"] > r["harmful"]:
-            new = "active"
-        elif r["harmful"] >= self.threshold and r["harmful"] > 2 * r["helpful"]:
-            new = "avoid"
-        else:
-            new = "candidate"
-        if not self.gated and r["action"] is None and new == "candidate":
-            new = "active"  # ungated ablation: an insight is live from the start
-        if new != r["status"]:
-            self.db.execute("UPDATE playbook SET status=? WHERE id=?", (new, pid))
-            self._log(pid, "STATUS", {"from": r["status"], "to": new}, None)
+        """Status from the counts (and, for actions, the precision gate); see ``_status_for``."""
+        self._refresh(pid)
 
     def _next_id(self, prefix: str = "pb") -> str:
         ids = [r["id"] for r in self.db.query("SELECT id FROM playbook WHERE id LIKE ?", (f"{prefix}-%",))]
@@ -319,6 +582,79 @@ class Knowledge:
             " outcome, improvement) VALUES (?,?,?,?,?,?,?,?,?)",
             (ep["id"], now(), st["config"]["cell"], st["config"]["preset"], dumps(st["vector"]),
              st["summary"], dumps(acts), ep["status"], improvement))
+
+    # ----------------------------------------------------------- attribution
+    def _log_brief(self, episode_id: str, turn: int | None, shown: list[tuple[str, str]],
+                   operator: str) -> None:
+        """Record what a briefing showed (KNS P6); one row per (episode, turn, id, kind)."""
+        if not shown:
+            return
+        with self.db.transaction() as db:
+            for entry_id, kind in shown:
+                if db.one("SELECT 1 FROM brief_log WHERE episode_id=? AND turn IS ? AND entry_id=? AND kind=?",
+                          (episode_id, turn, entry_id, kind)):
+                    continue
+                db.execute("INSERT INTO brief_log (ts, episode_id, turn, entry_id, kind, operator) VALUES (?,?,?,?,?,?)",
+                           (now(), episode_id, turn, entry_id, kind, operator))
+
+    def mark_citations(self, ep: dict) -> list[str]:
+        """Set ``cited`` on the ids this episode's operator named: in its replies, its tool-call
+        arguments, and its action notes and parameters (qwen3 acts through tool calls with empty text)."""
+        eid = ep["id"]
+        texts = []
+        for m in ep.get("messages") or []:
+            if m.get("role") == "assistant":
+                texts.append(m.get("content") or "")
+                if m.get("tool_calls"):
+                    texts.append(dumps(m["tool_calls"]))
+        for e in ep.get("events") or []:
+            texts.append(e.get("note") or "")
+            if e.get("params"):
+                texts.append(dumps(e["params"]))
+        blob = "\n".join(texts)
+        ids = set(CITE_RE.findall(blob))
+        cases = set(EP_RE.findall(blob)) - {eid}
+        shown = {r["entry_id"] for r in self.db.query("SELECT DISTINCT entry_id FROM brief_log WHERE episode_id=?",
+                                                      (eid,))}
+        hit = sorted((ids | cases) & shown)
+        known = {r["id"] for r in self.db.query("SELECT id FROM playbook")}
+        with self.db.transaction() as db:
+            for pid in hit:
+                db.execute("UPDATE brief_log SET cited=1 WHERE episode_id=? AND entry_id=?", (eid, pid))
+            # Cited without having been briefed (found through query_knowledge, say): still attribution.
+            for pid in sorted((ids - shown) & known):
+                db.execute("INSERT INTO brief_log (ts, episode_id, turn, entry_id, kind, operator, cited)"
+                           " VALUES (?,?,?,?,?,?,1)", (now(), eid, None, pid, "not_briefed", ep.get("operator")))
+        return sorted(set(hit) | (ids & known))
+
+    def attribution(self, entry_id: str | None = None, episode_id: str | None = None, limit: int = 500) -> dict:
+        """Rows of ``brief_log`` and, per id, how often it was shown, cited and how those episodes ended."""
+        cond, args = [], []
+        if entry_id:
+            cond.append("b.entry_id=?")
+            args.append(entry_id)
+        if episode_id:
+            cond.append("b.episode_id=?")
+            args.append(episode_id)
+        where = f"WHERE {' AND '.join(cond)}" if cond else ""
+        rows = self.db.query(
+            "SELECT b.id, b.ts, b.episode_id, b.turn, b.entry_id, b.kind, b.operator, b.cited,"
+            " e.status AS episode_status FROM brief_log b LEFT JOIN episodes e ON e.id=b.episode_id"
+            f" {where} ORDER BY b.id DESC LIMIT ?", (*args, int(limit)))
+        for r in rows:
+            r["cited"] = bool(r["cited"])
+        agg = self.db.query(
+            "SELECT b.entry_id,"
+            " SUM(b.kind != 'not_briefed') AS shown,"
+            " COUNT(DISTINCT CASE WHEN b.kind != 'not_briefed' THEN b.episode_id END) AS episodes,"
+            " COUNT(DISTINCT CASE WHEN b.cited THEN b.episode_id END) AS cited,"
+            " COUNT(DISTINCT CASE WHEN b.kind != 'not_briefed' AND e.status != 'open' THEN b.episode_id END) AS closed,"
+            " COUNT(DISTINCT CASE WHEN b.kind != 'not_briefed' AND e.status = 'success' THEN b.episode_id END) AS won"
+            f" FROM brief_log b LEFT JOIN episodes e ON e.id=b.episode_id {where} GROUP BY b.entry_id", args)
+        summary = {a["entry_id"]: {"shown": int(a["shown"] or 0), "cited": a["cited"], "episodes": a["episodes"],
+                                   "success_when_shown": round(a["won"] / a["closed"], 3) if a["closed"] else None}
+                   for a in agg}
+        return {"rows": rows, "summary": summary}
 
     # ----------------------------------------------- ACE reflector / curator
     def reflect(self, ep: dict, *, count_tags: bool | None = None) -> dict:
@@ -369,19 +705,26 @@ class Knowledge:
                 self._count(pid, tag, eid, None, source="reflector")
             tagged.append({"id": pid, "tag": tag})
 
-        added, merged = [], []
+        added, merged, actions = [], [], []
         insight = str(reflection.get("key_insight") or "").strip()
         if insight and insight.lower() not in ("none", "n/a"):
             ops = self._curate(reflection, ep)
             for op in ops:
-                res = self._add_insight(op["conditions"], op["content"], eid)
+                if op.get("action"):
+                    # It names a concrete, valid action: action memory, which earns its status
+                    # through counts and the precision gate like any pb- entry.
+                    res = self._add_action_entry(op["conditions"], op["action"], op["content"], eid)
+                    actions.append(res["id"])
+                else:
+                    res = self._add_insight(op["conditions"], op["content"], eid)
                 (added if res["op"] == "add" else merged).append(res["id"])
         self._log("-", "REFLECTED", {"rounds": rounds, "tagged": tagged, "ignored": ignored,
-                                     "added": added, "merged": merged}, eid)
+                                     "added": added, "merged": merged, "actions": actions}, eid)
         if added:
             self.refine()
             self.reindex()
-        return {"rounds": rounds, "tagged": tagged, "ignored": ignored, "added": added, "merged": merged}
+        return {"rounds": rounds, "tagged": tagged, "ignored": ignored, "added": added, "merged": merged,
+                "actions": actions}
 
     def _curate(self, reflection: dict, ep: dict) -> list[dict]:
         st = ep.get("state") or {}
@@ -392,7 +735,8 @@ class Knowledge:
                              for r in related) or "(none)"
         vocab = "\n".join(f"  {k}: {v}" for k, v in TAG_TEXT.items())
         reply = R.parse_json(self.llm(R.CURATOR_PROMPT.format(
-            vocabulary=vocab, reflection=json.dumps(reflection, ensure_ascii=False), existing=existing)))
+            vocabulary=vocab, reflection=json.dumps(reflection, ensure_ascii=False), existing=existing,
+            actions=R.action_menu(A.REGISTRY))))
         ops = []
         for op in (reply or {}).get("operations") or []:
             if not isinstance(op, dict) or op.get("type") != "ADD":
@@ -401,8 +745,48 @@ class Knowledge:
             conds = [c for c in op.get("conditions") or [] if c in TAG_TEXT]
             if len(content) < 12:
                 continue
-            ops.append({"conditions": sorted(set(conds)), "content": content})
+            ops.append({"conditions": sorted(set(conds)), "content": content,
+                        "action": self._curator_action(op.get("action"))})
         return ops[:2]
+
+    @staticmethod
+    def _curator_action(spec) -> dict | None:
+        """A curator-named action, validated against the registry and the action's params model."""
+        if not isinstance(spec, dict):
+            return None
+        name = str(spec.get("name") or "").strip()
+        adef = A.REGISTRY.get(name)
+        if adef is None or adef.readonly or name in R.NOT_MEMORABLE:
+            return None
+        params = spec.get("params") or {}
+        if not isinstance(params, dict):
+            return None
+        try:
+            parsed = adef.params(**params)
+        except Exception:
+            return None
+        clean = json.loads(parsed.model_dump_json())   # what an executed event would record
+        return {"name": name, "params": clean, "key": action_key(name, clean)}
+
+    def _add_action_entry(self, conditions: list[str], act: dict, content: str, episode_id: str | None) -> dict:
+        """Create (or find) the pb- entry for a curator-named action under ``conditions``."""
+        order = {t: i for i, t in enumerate(TAG_TEXT)}
+        conds = sorted(set(conditions), key=lambda t: order.get(t, len(order)))  # condition_tags' own order
+        ckey = " & ".join(conds)
+        row = self.db.one("SELECT id FROM playbook WHERE condition=? AND action=?", (ckey, act["key"]))
+        if row is not None:
+            self._log(row["id"], "CURATOR", {"content": content, "action": act["key"]}, episode_id)
+            return {"id": row["id"], "op": "merge"}
+        pid = self._next_id()
+        self.db.execute(
+            "INSERT INTO playbook (id, created_at, updated_at, condition, advice, action, conditions,"
+            " evidence, applies_to, source, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (pid, now(), now(), ckey, content, act["key"], dumps(conds), dumps([]),
+             dumps({"engine": self.engine_version}), "curator", "candidate"))
+        self._log(pid, "ADD", {"condition": ckey, "action": act["key"], "content": content, "by": "curator"},
+                  episode_id)
+        self._refresh(pid, reason="curator")
+        return {"id": pid, "op": "add"}
 
     def _add_insight(self, conditions: list[str], content: str, episode_id: str | None) -> dict:
         """Append an insight, unless one under the same condition already says it."""
@@ -422,7 +806,16 @@ class Knowledge:
         self._log(pid, "ADD", {"condition": ckey, "content": content, "by": "curator"}, episode_id)
         return {"id": pid, "op": "add"}
 
-    def _count(self, pid: str, verdict: str, episode_id: str, seq, source: str = "solve") -> None:
+    def _counted(self, pid: str, episode_id: str | None, source: str) -> bool:
+        if not episode_id:
+            return False
+        return any((loads(r["detail"], {}) or {}).get("source", "solve") == source for r in self.db.query(
+            "SELECT detail FROM playbook_log WHERE entry_id=? AND episode_id=? AND op='COUNT'", (pid, episode_id)))
+
+    def _count(self, pid: str, verdict: str, episode_id: str, seq, source: str = "solve") -> bool:
+        """One COUNT per (entry, episode, source): an episode that repeats a step is one observation."""
+        if self._counted(pid, episode_id, source):
+            return False
         row = self.db.one("SELECT * FROM playbook WHERE id=?", (pid,))
         column = {"helpful": "helpful", "harmful": "harmful"}.get(verdict, "neutral")
         evidence = loads(row["evidence"], [])
@@ -431,6 +824,7 @@ class Knowledge:
                         (dumps(evidence[-200:]), now(), pid))
         self._log(pid, "COUNT", {"verdict": verdict, "seq": seq, "source": source}, episode_id)
         self._promote(pid)
+        return True
 
     def refine(self, force: bool = False) -> dict:
         """ACE grow-and-refine, lazy: merge near-duplicates and retire dead weight
@@ -455,6 +849,7 @@ class Knowledge:
                         (drop["helpful"], drop["harmful"], drop["neutral"], dumps(ev[-200:]), now(), keep["id"]))
                     self.db.execute("UPDATE playbook SET status='retired', updated_at=? WHERE id=?", (now(), drop["id"]))
                     self._log(drop["id"], "MERGE", {"into": keep["id"]}, None)
+                    self._refresh(drop["id"], reason="merge")
                     self._promote(keep["id"])
                     gone.add(drop["id"])
                     merged.append({"from": drop["id"], "into": keep["id"]})
@@ -481,7 +876,7 @@ class Knowledge:
         if self.llm is None:
             return {"skipped": "no reflector model"}
         rows = self.db.query("SELECT id FROM episodes WHERE status != 'open' AND split = 'train'"
-                             " AND tags NOT LIKE '%replay%' ORDER BY created_at")
+                             " AND tags NOT LIKE '%replay%' AND tags NOT LIKE '%\"probe\"%' ORDER BY created_at")
         if limit:
             rows = rows[-limit:]
         totals = Counter()
@@ -496,6 +891,54 @@ class Knowledge:
         self.refine(force=True)
         self.reindex()
         return dict(totals)
+
+    def reflect_pending(self, llm, limit: int = 10, *, service=None,
+                        include_confidential: bool | None = None) -> dict:
+        """Reflect the closed train episodes nobody has reflected yet (newest first).
+
+        "Reflected" is the ``REFLECTED`` row ``reflect`` writes to ``playbook_log``; an
+        episode whose reflection raised (model down) has none and is tried again next time.
+        A no-op without a model. Confidential episodes go only to a local model."""
+        if llm is None:
+            return {"skipped": "no reflector model", "reflected": 0}
+        service = service or self.service
+        if service is None:
+            return {"skipped": "no service", "reflected": 0}
+        fn = getattr(llm, "complete", None) or llm
+        if include_confidential is None:
+            include_confidential = _is_local_model(llm)
+        rows = self.db.query(
+            "SELECT e.id, e.confidential, e.tags FROM episodes e WHERE e.status != 'open' AND e.split='train'"
+            " AND NOT EXISTS (SELECT 1 FROM playbook_log l WHERE l.op='REFLECTED' AND l.episode_id=e.id)"
+            " ORDER BY e.created_at DESC")
+        rows = [r for r in rows if not ({"replay", "probe"} & set(loads(r["tags"], []) or []))
+                and (include_confidential or not r["confidential"])]
+        todo = rows[:max(0, int(limit))]
+        totals = Counter()
+        old, self.llm = self.llm, fn
+        failures = 0
+        try:
+            for r in todo:
+                try:
+                    out = self.reflect(service.episode(r["id"], full=True))
+                except Exception as exc:
+                    logger.warning(f"reflection of {r['id']} failed: {exc}")
+                    totals["errors"] += 1
+                    failures += 1
+                    if failures >= 2:      # the model is probably down: stop, retry next time
+                        break
+                    continue
+                failures = 0
+                totals["reflected"] += 1
+                totals["added"] += len(out.get("added", []))
+                totals["actions"] += len(out.get("actions", []))
+                totals["tagged"] += len(out.get("tagged", []))
+                totals["errors"] += "error" in out
+        finally:
+            self.llm = old
+        return {"reflected": totals["reflected"], "added": totals["added"], "actions": totals["actions"],
+                "tagged": totals["tagged"], "errors": totals["errors"],
+                "pending": max(0, len(rows) - totals["reflected"])}
 
     # ----------------------------------------------------------------- pages
     def refresh_pages(self) -> None:
@@ -554,14 +997,62 @@ class Knowledge:
                             f"helpful {e['helpful']} harmful {e['harmful']} {e['status']}"))
 
     # ----------------------------------------------------------------- query
-    def query(self, text: str, limit: int = 6, state: dict | None = None) -> dict:
-        hits = self._text_search(text, limit)
+    def query(self, text: str, limit: int = 6, state: dict | None = None, *,
+              operator: str = "local_model", episode_id: str | None = None) -> dict:
+        """Search for an operator. Confidential data (cases, pages naming confidential episodes,
+        free text learned from them) only inside a confidential ``episode_id``, never for a cloud
+        operator; confidential action entries never for a cloud operator."""
+        secret_ok = self._secret_ok(operator, episode_id)
+        hits = self._text_search(text, limit if secret_ok else limit * 3)
+        if not secret_ok:
+            hits = self._safe_hits(hits, operator)[:limit]
         out = {"query": text, "hits": hits}
         if state is not None:
             tags = condition_tags(state.get("features", {}))
             out["state_condition"] = tags
-            out["playbook"] = self.matching_playbook(tags, limit)
-            out["similar_cases"] = self.similar_cases(state.get("vector"), limit=3)
+            out["playbook"] = self.matching_playbook(tags, limit, operator=operator, secret_ok=secret_ok)
+            out["similar_cases"] = self.similar_cases(state.get("vector"), limit=3, operator=operator,
+                                                      secret_ok=secret_ok)
+        return out
+
+    def _secret_episodes(self) -> set[str]:
+        return {r["id"] for r in self.db.query("SELECT id FROM episodes WHERE confidential=1")}
+
+    def _secret_ok(self, operator: str, episode_id: str | None) -> bool:
+        """Confidential cases and texts may be shown only inside a confidential episode (whose
+        messages stay confidential), and never to a cloud operator."""
+        if operator in CLOUD_OPERATORS or not episode_id:
+            return False
+        r = self.db.one("SELECT confidential FROM episodes WHERE id=?", (episode_id,))
+        return bool(r and r["confidential"])
+
+    @staticmethod
+    def _visible(r: dict, operator: str, secret_ok: bool) -> bool:
+        if (r.get("data_class") or GENERAL) != CONFIDENTIAL or secret_ok:
+            return True
+        if operator in CLOUD_OPERATORS:
+            return False
+        return bool(r.get("action"))   # a generic action key carries no design data; free text may
+
+    def _safe_hits(self, hits: list[dict], operator: str) -> list[dict]:
+        """Text hits outside a confidential episode: no page naming a confidential episode, no free
+        text learned from one, and for a cloud operator no confidential entry at all."""
+        secret_eps = self._secret_episodes()
+        secret_pb = {r["id"]: r for r in self.db.query("SELECT id, action, data_class FROM playbook WHERE data_class=?",
+                                                       (CONFIDENTIAL,))}
+        out = []
+        for h in hits:
+            if h.get("kind") == "playbook" and h.get("doc_id") in secret_pb \
+                    and not self._visible(secret_pb[h["doc_id"]], operator, False):
+                continue
+            named = set(EP_RE.findall(" ".join(str(h.get(k) or "") for k in ("doc_id", "title", "snippet"))))
+            if named & secret_eps:
+                continue
+            if str(h.get("doc_id") or "").startswith("cases/") and secret_eps:
+                body = self.db.one("SELECT body FROM knowledge_fts WHERE doc_id=?", (h["doc_id"],))
+                if body and set(EP_RE.findall(body["body"] or "")) & secret_eps:
+                    continue
+            out.append(h)
         return out
 
     def _text_search(self, text: str, limit: int) -> list[dict]:
@@ -583,9 +1074,14 @@ class Knowledge:
                                  " WHERE body LIKE ? OR title LIKE ? LIMIT ?", (like, like, limit))
         return rows
 
-    def matching_playbook(self, tags: list[str], limit: int = 6, include_candidates: bool = False) -> list[dict]:
+    def matching_playbook(self, tags: list[str], limit: int = 6, include_candidates: bool = False, *,
+                          operator: str = "local_model", secret_ok: bool = False) -> list[dict]:
+        """Entries whose condition holds in ``tags``. With the precision gate on they are ranked by
+        the precision lower bound, then by support (KNS: ranking by support alone is worse than
+        random); otherwise by condition specificity, then smoothed success rate."""
         rows = self.db.query("SELECT * FROM playbook WHERE status IN ('active','avoid'"
                              + (",'candidate'" if include_candidates else "") + ")")
+        rows = [r for r in rows if self._visible(r, operator, secret_ok)]
         tagset = set(tags)
         scored = []
         for r in rows:
@@ -594,14 +1090,24 @@ class Knowledge:
                 continue
             total = r["helpful"] + r["harmful"] + r["neutral"]
             rate = (r["helpful"] + 1) / (total + 2)
-            scored.append((len(cond), rate, r))
-        scored.sort(key=lambda s: (-s[0], -s[1]))
-        return [_pb_view(r) for _, _, r in scored[:limit]]
+            if self.gate_on:
+                key = (-float(r.get("precision_lb") or 0.0), -int(r.get("fired") or 0), -len(cond), r["id"])
+            else:
+                key = (-len(cond), -rate)
+            scored.append((key, r))
+        scored.sort(key=lambda s: s[0])
+        return [self._view(r) for _, r in scored[:limit]]
 
-    def similar_cases(self, vector: list[float] | None, limit: int = 3) -> list[dict]:
+    def similar_cases(self, vector: list[float] | None, limit: int = 3, *,
+                      operator: str = "local_model", secret_ok: bool = False) -> list[dict]:
+        """Nearest cases. A confidential episode's case only with ``secret_ok`` (the asking episode
+        is itself confidential, see ``_secret_ok``): briefings end up in messages and SFT exports."""
         if not vector:
             return []
         rows = self.db.query("SELECT * FROM cases")
+        if not secret_ok or operator in CLOUD_OPERATORS:
+            secret = self._secret_episodes()
+            rows = [r for r in rows if r["episode_id"] not in secret]
         if not rows:
             return []
         mat = np.array([loads(r["vector"]) for r in rows], dtype=float)
@@ -617,36 +1123,58 @@ class Knowledge:
                  "improvement": rows[i]["improvement"], "actions": loads(rows[i]["actions"], [])}
                 for i in order]
 
-    def context_for_agent(self, state: dict, limit: int = 5) -> str:
-        """The explicit-brain section of the local agent's prompt."""
+    def context_for_agent(self, state: dict, limit: int = 5, *, episode_id: str | None = None,
+                          turn: int | None = None, operator: str = "local_model") -> str:
+        """The explicit-brain section of the local agent's prompt.
+
+        With ``episode_id`` the ids shown are recorded for attribution (KNS P6). Data class
+        (F12): a cloud operator gets nothing confidential; anyone else gets confidential cases
+        and free-text insights only inside a confidential episode, because a briefing ends up
+        in the episode's messages and from there in SFT exports."""
         tags = condition_tags(state.get("features", {}))
+        secret_ok = self._secret_ok(operator, episode_id)
         lines = [f"State condition: {', '.join(TAG_TEXT.get(t, t) for t in tags)}"]
-        pb = self.matching_playbook(tags, limit)
-        # "VERIFIED" is earned by verified solves, never by status alone (an
-        # ungated store marks insights active with no evidence behind them).
-        proven = [e for e in pb if e["status"] == "avoid"
-                  or (e["status"] == "active" and e["helpful"] >= self.threshold)]
+        pb = self.matching_playbook(tags, 10**6, operator=operator, secret_ok=secret_ok)
+        # "VERIFIED" is earned, never given by status alone: by verified solves
+        # (an ungated store marks insights active with no evidence behind them)
+        # and, with the precision gate, by a measured precision (KNS P7: the
+        # model follows a stored action whether it is right or wrong).
+        proven = [e for e in pb if e["status"] == "avoid" or e["verified"]][:limit]
         if proven:
             lines.append("Playbook for this condition:")
             for e in proven:
-                verb = "AVOID" if e["status"] == "avoid" else "VERIFIED, DO"
                 what = e["action"] or e["advice"]
-                lines.append(f"  [{e['id']}] {verb} {what} -- helped {e['helpful']}x, hurt {e['harmful']}x")
+                counts = f"helped {e['helpful']}x, hurt {e['harmful']}x"
+                if e["status"] == "avoid":
+                    lines.append(f"  [{e['id']}] AVOID {what} -- {counts}")
+                elif self.gate_on:
+                    lines.append(f"  [{e['id']}] VERIFIED, DO {what} -- precision ≥ {e['precision_lb']:.2f} "
+                                 f"over {e['fired']} trials ({counts})")
+                else:
+                    lines.append(f"  [{e['id']}] VERIFIED, DO {what} -- {counts}")
         else:
             lines.append("Playbook: no verified strategy for this condition yet; explore.")
         # A new insight is unproven until episodes that used it verify better
         # layouts; show a couple so they can earn (or lose) that evidence.
         # Picked from insights alone: action entries used to fill the top-N and
-        # crowd every insight out, so none was ever shown or tested.
+        # crowd every insight out, so none was ever shown or tested. (Unverified
+        # action entries are not shown at all: they earn precision through counts
+        # and replay probes, cellgen_platform.precision.)
         shown = {e["id"] for e in proven}
-        fresh = [e for e in self.matching_playbook(tags, 10**6, include_candidates=True)
+        fresh = [e for e in self.matching_playbook(tags, 10**6, include_candidates=True, operator=operator,
+                                                   secret_ok=secret_ok)
                  if e["kind"] == "insight" and e["id"] not in shown and e["status"] != "avoid"][:2]
         for e in fresh:
             lines.append(f"  [{e['id']}] UNPROVEN insight (cite this id in your note if you try it): {e['advice']}")
-        cases = self.similar_cases(state.get("vector"), 2)
+        cases = self.similar_cases(state.get("vector"), 2, operator=operator, secret_ok=secret_ok)
         for c in cases:
             lines.append(f"Similar case {c['episode_id']} ({c['cell']}, {c['outcome']}, improvement "
                          f"{c['improvement']}): {' -> '.join(c['actions'][:6])}")
+        if episode_id:
+            self._log_brief(episode_id, turn,
+                            [(e["id"], "avoid" if e["status"] == "avoid" else "verified") for e in proven]
+                            + [(e["id"], "unproven") for e in fresh]
+                            + [(c["episode_id"], "case") for c in cases], operator)
         return "\n".join(lines)
 
     # ------------------------------------------------------------------ lint
@@ -654,12 +1182,13 @@ class Knowledge:
         """Recount every entry from the episode database and flag what is off."""
         recount: dict[tuple, Counter] = {}
         closed = self.db.query("SELECT id FROM episodes WHERE status != 'open' AND tags NOT LIKE '%replay%'"
-                               " AND split != 'test'")
+                               " AND tags NOT LIKE '%\"probe\"%' AND split != 'test'")
         for row in closed:
             ep = service.episode(row["id"], full=True)
             netlist = service._netlist_stats(ep["initial_config"])
             cfg = ep["initial_config"]
             prev_named = None
+            seen: set[tuple] = set()          # once per episode, as _count does
             for ev in ep["events"]:
                 res = ev.get("result")
                 adef = A.REGISTRY.get(ev["action"] or "")
@@ -668,7 +1197,10 @@ class Knowledge:
                     verdict = classify(res.get("delta") or {}, res.get("verifier") or {})
                     if verdict != "baseline":
                         akey, _ = self._attributed_action(ev, ep["events"])
-                        recount.setdefault((" & ".join(condition_tags(before)), akey), Counter())[verdict] += 1
+                        key = (" & ".join(condition_tags(before)), akey)
+                        if key not in seen:
+                            seen.add(key)
+                            recount.setdefault(key, Counter())[verdict] += 1
                     prev_named = F.featurize(ev["config_after"] or cfg,
                                              {**res, "layout_metrics": res.get("metrics")}, netlist)[1]
                 if ev.get("config_after"):
@@ -704,11 +1236,18 @@ class Knowledge:
         if status is not None:
             self.db.execute("UPDATE playbook SET status=?, updated_at=? WHERE id=?", (status, now(), pid))
         self._log(pid, "EDIT", {"advice": advice, "status": status, "by": editor}, None)
+        self._refresh(pid, reason=f"edit by {editor}", keep_status=True)
         self.reindex()
-        return _pb_view(self.db.one("SELECT * FROM playbook WHERE id=?", (pid,)))
+        return self._view(self.db.one("SELECT * FROM playbook WHERE id=?", (pid,)))
 
     def playbook(self) -> list[dict]:
-        return [_pb_view(r) for r in self.db.query("SELECT * FROM playbook ORDER BY id")]
+        return [self._view(r) for r in self.db.query("SELECT * FROM playbook ORDER BY id")]
+
+    def _view(self, r: dict) -> dict:
+        """The API view of an entry, with ``verified`` judged under the current gate settings."""
+        v = _pb_view(r)
+        v["verified"] = self._is_verified(r)
+        return v
 
     def wiki_tree(self) -> list[dict]:
         return [{"path": p.relative_to(self.wiki_dir).as_posix(), "size": p.stat().st_size}
@@ -738,11 +1277,28 @@ class Knowledge:
 def _pb_view(r: dict) -> dict:
     tags = loads(r["conditions"], [])
     total = r["helpful"] + r["harmful"] + r["neutral"]
+    fired = int(r.get("fired") if r.get("fired") is not None else total)
+    correct = int(r.get("correct") if r.get("correct") is not None else r["helpful"])
     return {"id": r["id"], "kind": "action" if r["action"] else "insight", "condition": r["condition"],
             "condition_text": [TAG_TEXT.get(t, t) for t in tags], "action": r["action"],
             "advice": r["advice"], "helpful": r["helpful"], "harmful": r["harmful"], "neutral": r["neutral"],
             "success_rate": round((r["helpful"]) / total, 3) if total else None,
             "status": r["status"], "evidence": loads(r["evidence"], [])[-20:],
             "applies_to": loads(r["applies_to"], {}), "lint_note": r["lint_note"],
-            "source": r["source"], "updated_at": r["updated_at"]}
+            "source": r["source"], "updated_at": r["updated_at"],
+            # precision gate (KNS P7) and data class (F12)
+            "fired": fired, "correct": correct,
+            "precision": round(correct / fired, 3) if fired else None,
+            "precision_lb": round(float(r.get("precision_lb") or 0.0), 3),
+            "verified": bool(r.get("verified")), "data_class": r.get("data_class") or GENERAL,
+            "probed_at": r.get("probed_at")}
+
+
+def _is_local_model(llm) -> bool:
+    """A model served on this machine (Ollama): it may read confidential episodes."""
+    owner = getattr(llm, "__self__", llm)
+    url = str(getattr(owner, "base_url", "") or getattr(owner, "ollama_root", "") or "")
+    if not url:
+        return True          # a plain callable (scripted, or wired by the platform to the local model)
+    return any(h in url for h in ("localhost", "127.0.0.1", "[::1]", "0.0.0.0"))
 

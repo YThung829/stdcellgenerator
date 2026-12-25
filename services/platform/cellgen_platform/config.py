@@ -47,6 +47,49 @@ class Settings:
     explore_epsilon: float = field(default_factory=lambda: float(_env("EXPLORE_EPSILON", "0.1")))
     drc_deck: str = field(default_factory=lambda: _env("DRC_DECK", ""))
     max_parallel_solves: int = field(default_factory=lambda: int(_env("MAX_PARALLEL_SOLVES", "2")))
+    # [flywheel] orchestrator triggers (closed episodes) and switches. FLYWHEEL_AUTO:
+    # "1" run queued stages in a background thread, "0" only on tick, "" = on for the
+    # main store (data/platform) only, so tests and experiment copies never self-run.
+    flywheel_auto: str = field(default_factory=lambda: _env("FLYWHEEL_AUTO", ""))
+    flywheel_reflect: bool = field(default_factory=lambda: _env("FLYWHEEL_REFLECT", "0") == "1")
+    flywheel_precision_every: int = field(default_factory=lambda: int(_env("FLYWHEEL_PRECISION_EVERY", "10")))
+    flywheel_predictor_every: int = field(default_factory=lambda: int(_env("FLYWHEEL_PREDICTOR_EVERY", "1")))
+    flywheel_check_every: int = field(default_factory=lambda: int(_env("FLYWHEEL_CHECK_EVERY", "25")))
+    flywheel_precision_limit: int = field(default_factory=lambda: int(_env("FLYWHEEL_PRECISION_LIMIT", "1")))
+    flywheel_probe_states: int = field(default_factory=lambda: int(_env("FLYWHEEL_PROBE_STATES", "3")))
+    flywheel_reflect_limit: int = field(default_factory=lambda: int(_env("FLYWHEEL_REFLECT_LIMIT", "5")))
+    night_dir: Path = field(default_factory=lambda: Path(_env("NIGHT_DIR", str(REPO_ROOT / "data" / "night"))))
+    # [operator] agent protocols. A2A callers act as cloud_model (no confidential
+    # data) unless A2A_TRUSTED=1; A2A_URL is what the agent card advertises.
+    a2a_trusted: bool = field(default_factory=lambda: _env("A2A_TRUSTED", "0") == "1")
+    a2a_url: str = field(default_factory=lambda: _env("A2A_URL", "http://localhost:8000/api/platform/a2a"))
+    a2a_block_timeout: float = field(default_factory=lambda: float(_env("A2A_BLOCK_TIMEOUT", "600")))
+    # Early-abandon guard: finishes pushed back while nothing is verified (0 = off).
+    agent_nudges: int = field(default_factory=lambda: int(_env("AGENT_NUDGES", "2")))
+    # [implicit] predictor gate: retrain after this many new samples; a candidate
+    # replaces the active version only if no worse on held-out episodes (a hash of
+    # the episode id picks PREDICTOR_HOLDOUT of them): rank accuracy >= active - tol
+    # and feasibility Brier <= active + tol.
+    predictor_retrain_every: int = field(default_factory=lambda: int(_env("PREDICTOR_RETRAIN_EVERY", "20")))
+    predictor_gate_tol: float = field(default_factory=lambda: float(_env("PREDICTOR_GATE_TOL", "0.01")))
+    predictor_holdout_frac: float = field(default_factory=lambda: float(_env("PREDICTOR_HOLDOUT", "0.2")))
+    # [explicit] KNS P7 precision gate: an action entry is promoted (VERIFIED) only with at
+    # least PRECISION_MIN_SUPPORT trials and a 95% Wilson lower bound (raw ratio when
+    # PRECISION_LOWER_BOUND=0) on its verified precision >= PRECISION_MIN.
+    precision_gate: bool = field(default_factory=lambda: _env("PRECISION_GATE", "1") == "1")
+    precision_min_support: int = field(default_factory=lambda: int(_env("PRECISION_MIN_SUPPORT", "5")))
+    precision_min: float = field(default_factory=lambda: float(_env("PRECISION_MIN", "0.8")))
+    precision_lower_bound: bool = field(default_factory=lambda: _env("PRECISION_LOWER_BOUND", "1") == "1")
+    # [weights] QLoRA runs in a separate GPU env (torch, peft, bitsandbytes); serving is an
+    # Ollama model merged from it, with WEIGHTS_BASE_OLLAMA's tokenizer and template (or "hf":
+    # a server on WEIGHTS_HF_PORT). The env scripts/setup-train-env.ps1 makes wins over KNS's.
+    weights_train_python: str = field(default_factory=lambda: _env("WEIGHTS_TRAIN_PYTHON", str(next(
+        (p for p in [REPO_ROOT / ".venv-train" / "Scripts" / "python.exe"] if p.is_file()),
+        r"D:\kns-core\.venv-train\Scripts\python.exe"))))
+    weights_base_model: str = field(default_factory=lambda: _env("WEIGHTS_BASE_MODEL", "Qwen/Qwen3-8B"))
+    weights_base_ollama: str = field(default_factory=lambda: _env("WEIGHTS_BASE_OLLAMA", "qwen3:8b"))
+    weights_serve: str = field(default_factory=lambda: _env("WEIGHTS_SERVE", "ollama"))
+    weights_hf_port: int = field(default_factory=lambda: int(_env("WEIGHTS_HF_PORT", "8011")))
 
     @property
     def db_path(self) -> Path:

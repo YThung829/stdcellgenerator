@@ -21,6 +21,9 @@ dependencies = [
 analytics = ["duckdb>=1.0", "pyarrow>=15"]
 # MCP server so Claude Code / opencode / any MCP client can drive the Action API.
 mcp = ["mcp>=1.2"]
+# AG-UI event models: the protocol tests validate every streamed event against them.
+# (A2A is hand-rolled from the v0.3 spec; a2a-sdk 1.x is protobuf-based and heavy.)
+protocols = ["ag-ui-protocol>=1.0"]
 dev = ["pytest>=8.0"]
 
 [project.scripts]

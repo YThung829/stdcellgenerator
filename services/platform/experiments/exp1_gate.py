@@ -36,8 +36,10 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
+from cellgen_platform import features as F
 from cellgen_platform.agent import LocalAgent, ScriptedPolicy
 from cellgen_platform.config import REPO_ROOT, Settings
+from cellgen_platform.modelconfig import ModelConfig
 from cellgen_platform.platform import Platform
 from cellgen_platform.reflection import ID_RE
 
@@ -177,6 +179,13 @@ def build(args) -> None:
 
 
 # ---------------------------------------------------------------------- run
+def _first_briefing(p: Platform, task: dict) -> set[str]:
+    """What the agent would be told about this task before its first move."""
+    cfg = ModelConfig(**task).model_dump()
+    vector, named = F.featurize(cfg, None, p.service._netlist_stats(cfg))
+    return set(p.knowledge.context_for_agent({"features": named, "vector": vector}).split("\n"))
+
+
 def run(args) -> None:
     tasks = json.loads((ROOT / "tasks.json").read_text(encoding="utf-8"))
     if args.limit:
@@ -189,6 +198,14 @@ def run(args) -> None:
     for v, p in plats.items():
         p.knowledge.llm = None                     # frozen: no reflection during the evaluation
         p.knowledge.gated = v != "v2"
+        # Opening a store may re-derive its statuses with the gate on (the gate settings changed
+        # since, or a count was healed), which turns v2 into v1. Derive them again for this arm.
+        p.knowledge.recompute_precision(record=False)
+    differ = sum(_first_briefing(plats["v1"], t) != _first_briefing(plats["v2"], t) for t in tasks)
+    log(f"first briefing differs between v1 and v2 in {differ} of {len(tasks)} tasks")
+    if tasks and not differ and not getattr(args, "force", False):
+        raise SystemExit("v1 and v2 tell the agent the same thing in every task: the comparison would measure "
+                         "nothing. Change what the ungated arm shows first (--force runs it anyway).")
     for seed in range(args.seeds):
         for t in tasks:
             order = list(VARIANTS)
@@ -342,6 +359,7 @@ def main() -> None:
     b.add_argument("--epochs", type=int, default=1)
     r = sub.add_parser("run")
     r.add_argument("--seeds", type=int, default=1)
+    r.add_argument("--force", action="store_true", help="run even if v1 and v2 would tell the agent the same")
     r.add_argument("--limit", type=int, default=0)
     sub.add_parser("report")
     args = ap.parse_args()

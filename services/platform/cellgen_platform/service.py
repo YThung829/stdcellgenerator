@@ -35,6 +35,7 @@ from cellgen_platform.modelconfig import ModelConfig, loosened_rules, parse_opti
 from cellgen_platform.runner import SolverRunner
 
 OPERATORS = ("human", "cloud_model", "local_model", "auto_explore", "replay", "script")
+MODELS = ("cloud_model", "local_model")
 SOLVED = {"OPTIMAL", "FEASIBLE"}
 
 
@@ -107,7 +108,9 @@ class ActionService:
     def list_episodes(self, limit: int = 200, status: str | None = None,
                       operator: str | None = None) -> list[dict]:
         sql = "SELECT e.*, (SELECT COUNT(*) FROM events v WHERE v.episode_id=e.id) AS steps," \
-              " (SELECT MIN(r.objective) FROM results r WHERE r.episode_id=e.id AND r.status IN ('OPTIMAL','FEASIBLE')) AS best_objective" \
+              " (SELECT COALESCE(MIN(CASE WHEN json_extract(r.verifier,'$.pass')=1 THEN r.objective END)," \
+              "  MIN(CASE WHEN json_extract(r.delta,'$.unrouted') IS NULL THEN r.objective END))" \
+              "  FROM results r WHERE r.episode_id=e.id AND r.status IN ('OPTIMAL','FEASIBLE')) AS best_objective" \
               " FROM episodes e"
         cond, args = [], []
         if status:
@@ -207,6 +210,15 @@ class ActionService:
     def _last_solved(self, episode_id):
         return self._solve_rows(episode_id, "v.seq DESC", solved_only=True)
 
+    def _reference(self, episode_id, previous: dict | None, passed: bool | None) -> dict | None:
+        """The layout a new solve is compared with: the latest solved one. A layout that passed is
+        not compared with one that did not (a placement without wires always scores lower) while
+        the episode holds a verified one."""
+        if passed and previous is not None and (previous.get("verifier") or {}).get("pass") is False:
+            return self._solve_rows(episode_id, "COALESCE(json_extract(r.verifier, '$.pass'), 0) DESC, v.seq DESC",
+                                    solved_only=True)
+        return previous
+
     def _best_solve(self, episode_id):
         # Verified layouts first, then by score. SQLite sorts NULL first under
         # ASC, and a placement-only solve has no score: without the NULL guard
@@ -265,7 +277,7 @@ class ActionService:
             if adef.solves:
                 result = self._solve_and_record(episode_id, event_id, new_cfg, last)
             if action == "finish":
-                self._close(episode_id, parsed.outcome, parsed.summary)
+                self._close(episode_id, *self._finish_outcome(episode_id, parsed.outcome, parsed.summary, operator))
         out = {"event_id": event_id, "seq": seq, "action": action, "version": adef.version,
                "config": new_cfg.model_dump(), "result": result}
         if capped:
@@ -303,15 +315,17 @@ class ActionService:
         objective = sc["score"] if outcome.status in SOLVED else None
         # Compared with the last solved layout; with none yet, with the last attempt,
         # so a step that turns INFEASIBLE into a layout counts (it used to read as a baseline).
-        delta = _delta(previous, outcome.status, objective, metrics,
-                       None if previous is not None else self._last_solve(episode_id))
+        passed = verdict.get("pass")
+        delta = _delta(self._reference(episode_id, previous, passed), outcome.status, objective, metrics,
+                       None if previous is not None else self._last_solve(episode_id),
+                       passed=passed, routed=cfg.enable_routing)
         self.db.execute(
             "INSERT INTO results (event_id, episode_id, status, objective, walltime, metrics, delta,"
             " verifier, artifacts, layout) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (event_id, episode_id, outcome.status, objective, outcome.walltime, dumps(metrics),
              dumps(delta), dumps(verdict), dumps({**outcome.artifacts, "run_id": outcome.run_id}),
              dumps(layout) if layout else None))
-        for gap in verdict.get("model_gaps", []):
+        for gap in verdict.get("model_gaps", []) if cfg.enable_routing else []:   # no wires yet is no gap
             self.db.execute("INSERT INTO model_gaps (ts, episode_id, event_id, kind, detail) VALUES (?,?,?,?,?)",
                             (now(), episode_id, event_id, gap["kind"], gap["detail"]))
         self._record_features(episode_id, event_id)
@@ -476,6 +490,56 @@ class ActionService:
                               f" (step {best['seq']})", operator)
         return self.close(episode_id, "abandoned", f"{reason}, nothing verified", operator)
 
+    def _finish_outcome(self, episode_id: str, outcome: str, summary: str, operator: str) -> tuple[str, str]:
+        """The verifier decides both ways: a model that finishes as abandoned with a verified
+        layout in hand (it kept trying for a better one, then gave up) still delivered it.
+        A person's own 放棄 stands."""
+        if outcome != "abandoned" or operator not in MODELS:
+            return outcome, summary
+        best = self._best_solve(episode_id)
+        if not (best and best["verifier"].get("pass")):
+            return outcome, summary
+        return "success", (f"{summary} [finished as abandoned, but step {best['seq']} is verified: "
+                           f"objective {best['objective']}]").strip()
+
+    # ------------------------------------------------- a recorded layout, reused
+    def layout_at(self, episode_id: str, seq: int) -> dict | None:
+        """The latest solved layout of an episode at or before step ``seq`` whose files still exist."""
+        row = self.db.one(
+            "SELECT r.*, v.seq, v.action, v.config_after FROM results r JOIN events v ON v.id=r.event_id"
+            " WHERE r.episode_id=? AND v.seq<=? AND r.status IN ('OPTIMAL','FEASIBLE') ORDER BY v.seq DESC LIMIT 1",
+            (episode_id, int(seq)))
+        if row is None:
+            return None
+        arts = loads(row["artifacts"], {}) or {}
+        layout = loads(row["layout"])
+        if not layout or not arts.get("res") or not Path(arts["res"]).is_file():
+            return None
+        return {"episode_id": episode_id, "seq": row["seq"], "action": row["action"], "status": row["status"],
+                "objective": row["objective"], "walltime": row["walltime"], "metrics": loads(row["metrics"], {}) or {}, "artifacts": arts,
+                "layout": layout, "config": loads(row["config_after"], {}) or {}}
+
+    def seed_layout(self, episode_id: str, seed: dict, operator: str = "script") -> dict:
+        """Start an episode from a layout recorded elsewhere (``layout_at``), without solving again.
+
+        The engine does not reproduce geometry, so solving again would give another
+        placement than the one an action was used on. The episode's own config stays.
+        """
+        from cellgen_platform.runner import SolveOutcome
+        adef = A.get(seed["action"])
+        arts = {k: v for k, v in seed["artifacts"].items() if k != "run_id"}
+        objective = seed["metrics"].get("solver_objective")      # records from before scoring lack it
+        objective = seed["objective"] if objective is None else objective
+        outcome = SolveOutcome(run_id=str(seed["artifacts"].get("run_id") or ""), status=seed["status"], ok=True,
+                               objective=objective, walltime=seed["walltime"],
+                               metrics=dict(seed["metrics"]), artifacts=arts, layout=seed["layout"])
+        with self._episode_lock(episode_id):
+            cfg = self.state(episode_id)["config"]
+            event_id, _ = self._append_event(episode_id, operator, "action", adef, {}, cfg,
+                                             f"layout taken from {seed['episode_id']} step {seed['seq']}, not solved again")
+            return self._solve_and_record(episode_id, event_id, ModelConfig(**{**cfg, **seed["config"]}), None,
+                                          outcome=outcome)
+
     def relabel(self, episode_id: str, hindsight_goal: str) -> dict:
         """Hindsight relabeling: record what the episode actually achieved."""
         self.db.execute("UPDATE episodes SET hindsight_goal=? WHERE id=?", (hindsight_goal, episode_id))
@@ -600,16 +664,13 @@ class ActionService:
 
     # ------------------------------------------------------------ netlists
     def save_netlist(self, text: str, name: str = "", confidential: bool = True) -> dict:
+        _check_netlist(text)
         digest = hashlib.sha256(text.encode()).hexdigest()
         nid = f"nl_{digest[:10]}"
         path = self.netlist_dir / f"{nid}.cdl"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
-        import re
-        cells = re.findall(r"^\.SUBCKT\s+(\S+)", text, re.MULTILINE | re.IGNORECASE)
-        if not cells:
-            path.unlink()
-            raise ServiceError("no .SUBCKT found in the netlist")
+        cells = _SUBCKT.findall(text)
         meta = {"id": nid, "name": name or cells[0], "sha256": digest, "cells": cells,
                 "confidential": confidential, "created_at": now()}
         (self.netlist_dir / f"{nid}.json").write_text(dumps(meta), encoding="utf-8")
@@ -672,16 +733,26 @@ def _strip_layout(r: dict | None) -> dict | None:
 
 
 def _delta(previous: dict | None, status: str, objective: float | None, metrics: dict,
-           prior_attempt: dict | None = None) -> dict:
+           prior_attempt: dict | None = None, *, passed: bool | None = None, routed: bool = True) -> dict:
+    """What a solve changed. ``unrouted``: a placement without wires, the first half of a two-stage
+    solve; ``verified_gained`` / ``verified_lost``: the verifier's verdict changed, so the two scores
+    are not comparable (one of them is not a finished layout) and no score change is given."""
     solved = status in SOLVED
+    half = {"unrouted": True} if solved and not routed else {}
     if previous is None:
         if prior_attempt is None:
-            return {"baseline": True, "feasible": solved}
+            return {"baseline": True, "feasible": solved, **half}
         # Nothing solved before this step, but something was tried and failed.
         return {"baseline": False, "feasible": solved, "feasibility_gained": solved,
-                "vs_seq": prior_attempt.get("seq")}
+                "vs_seq": prior_attempt.get("seq"), **half}
+    # A placement that cannot be routed loses nothing: there was no layout yet.
+    was_half = bool((previous.get("delta") or {}).get("unrouted"))
     d: dict[str, Any] = {"baseline": False, "feasible": solved,
-                         "feasibility_lost": not solved, "vs_seq": previous.get("seq")}
+                         "feasibility_lost": not solved and not was_half, "vs_seq": previous.get("seq"), **half}
+    was = (previous.get("verifier") or {}).get("pass")
+    if solved and was is not None and passed is not None and was != passed:
+        d["verified_gained" if passed else "verified_lost"] = True
+        return d
     if solved and objective is not None and previous.get("objective") is not None:
         d["objective"] = round(objective - previous["objective"], 4)
         d["objective_rel"] = round((objective - previous["objective"]) / max(abs(previous["objective"]), 1e-9), 4)
@@ -690,6 +761,22 @@ def _delta(previous: dict | None, status: str, objective: float | None, metrics:
         if solved and key in metrics and key in pm:
             d[key] = round(metrics[key] - pm[key], 4)
     return d
+
+
+_SUBCKT = re.compile(r"^\.SUBCKT\s+(\S+)", re.MULTILINE | re.IGNORECASE)
+
+
+def _check_netlist(text: str) -> None:
+    """Refuse what the engine cannot read, with a reason (it stops with a bare TypeError)."""
+    if not _SUBCKT.search(text):
+        raise ServiceError("no .SUBCKT found in the netlist")
+    lines = [ln.strip() for ln in re.sub(r"\r?\n\s*\+", " ", text).splitlines()]
+    devices = [ln for ln in lines if ln and ln[0] not in "*." and len(ln.split()) >= 6]
+    if not devices:
+        raise ServiceError("no transistors in the netlist: each needs a line like"
+                           " 'MN0 drain gate source bulk nmos_rvt nfin=2'")
+    if not any(re.search(r"\bnfin\s*=\s*\d", ln, re.IGNORECASE) for ln in devices):
+        raise ServiceError("no transistor in the netlist has nfin: write it on every transistor line, e.g. nfin=2")
 
 
 def _close_enough(a, b) -> bool:

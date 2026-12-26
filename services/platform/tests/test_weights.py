@@ -293,6 +293,31 @@ def test_evaluate_records_gate_decision(platform):
     assert out["metrics"]["success"] == {"base": 0, "candidate": 0} and out["decision"] == "rejected"
 
 
+def test_evaluate_counts_a_verified_layout_the_model_gave_up_on(platform):
+    """v2 was promoted because its own 17287 and the base's 5049 were both scored as failures."""
+    from cellgen_platform.weights import evaluate
+
+    run_agent(platform, GOOD, split="test")
+    w = registry(platform)
+    v = w.create(name="g", base="b")["version"]
+    w.update(v, status="candidate", ollama_model="cellgen-ft-" + v)
+    gave_up = [("set_objective_weights", {"via_cost": 1}), ("solve_full", {}), ("finish", {"outcome": "abandoned"})]
+    worse = [("solve_full", {}), ("finish", {"outcome": "success"})]
+    out = evaluate(platform, v, n=1, client_factory=lambda m: ScriptLLM(
+        gave_up if m == platform.settings.llm_model else worse))
+    assert out["metrics"]["success"] == {"base": 1, "candidate": 1}
+    assert out["metrics"]["paired"]["losses"] == 1 and out["decision"] == "rejected"
+
+    # The server failing after a verified layout does not lose the layout either.
+    class Dies(ScriptLLM):
+        def chat(self, *a, **kw):
+            if not self.calls:
+                raise RuntimeError("server down")
+            return super().chat(*a, **kw)
+    out = evaluate(platform, v, n=1, client_factory=lambda m: Dies([("solve_full", {})]))
+    assert out["metrics"]["success"] == {"base": 1, "candidate": 1}
+
+
 def test_evaluate_skips_cells_the_version_was_trained_on(platform):
     from cellgen_platform.weights import evaluate
 

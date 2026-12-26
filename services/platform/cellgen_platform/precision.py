@@ -12,6 +12,10 @@ the verified score (or feasibility) with what the state had:
 * harmful -- feasibility lost, the verifier failed, or a worse score
 * neutral -- otherwise
 
+An action that starts from a placement (``NEEDS_LAYOUT``) gets the recorded
+layout of that state, copied into the probe episode; a state with no layout
+before it is not a state the action could have been used in, so it is skipped.
+
 Each trial is a row of ``precision_probes``; ``Knowledge._refresh`` folds the
 trials into ``fired`` / ``correct`` / ``precision_lb`` and the gate decides
 the entry's status. Probe episodes are never ingested as observations
@@ -47,6 +51,8 @@ COUNTED = ("helpful", "harmful", "neutral")
 # action_key keeps only how many transistors these named, not which: not replayable.
 COUNT_REDUCED = ("set_hint", "fix_instances", "enable_mirror", "unfix_instances")
 NOT_REPLAYABLE = ("finish", "load_cell")
+# These read the latest solved placement: a probe has to start from one.
+NEEDS_LAYOUT = ("route_with_placement", "resolve_window", "fix_instances")
 _NAME = re.compile(r"\s*([A-Za-z_][A-Za-z0-9_]*)")
 
 
@@ -96,7 +102,20 @@ def probeable(action: str | None) -> tuple[bool, str, list[tuple[str, dict]]]:
             if name in COUNT_REDUCED:
                 return False, f"{name} 只記下動了幾顆電晶體、沒記下是哪幾顆，無法重播", []
             return False, f"{name} 的參數不完整，無法重播", []
+    solving = [name for name, _ in steps if A.REGISTRY[name].solves]
+    if solving and solving[-1] == "solve_placement_only":
+        return False, "只排了位置、還沒接線，單看這一步分不出好壞", []
     return True, "", steps
+
+
+def needs_layout(steps: list[tuple[str, dict]]) -> bool:
+    """Do these steps read a placement before any of them solves for one?"""
+    for name, _ in steps:
+        if name in NEEDS_LAYOUT:
+            return True
+        if A.REGISTRY[name].solves:
+            return False
+    return False
 
 
 def probe_operator() -> str:
@@ -148,22 +167,26 @@ def candidate_states(platform, entry: dict, max_states: int = 6,
 
     Skipped: test-split, probe and replay episodes; the state right before an
     observation already counted for this entry (it would count twice); states
-    already probed for it; states the action would not change. At most one
-    state per episode, spread over cells first."""
+    already probed for it; states the action would not change; for an action that
+    starts from a placement, states with no layout yet. At most one state per
+    episode, spread over cells first."""
     db = platform.db
     conds = set(loads(entry["conditions"], []) or [])
     steps = steps if steps is not None else probeable(entry["action"])[2]
     counted = {(ev.get("episode"), ev.get("seq")) for ev in loads(entry["evidence"], []) or []
                if isinstance(ev, dict) and ev.get("source", "solve") == "solve"}
     probed = {(r["episode_id"], r["state_seq"]) for r in db.query(
-        "SELECT episode_id, state_seq FROM precision_probes WHERE entry_id=?", (entry["id"],))}
-    eps = db.query("SELECT id, confidential, tags FROM episodes WHERE status != 'open' AND split='train'"
-                   " ORDER BY created_at DESC LIMIT ?", (SCAN_EPISODES,))
+        "SELECT episode_id, state_seq FROM precision_probes WHERE entry_id=? AND outcome != 'error'",
+        (entry["id"],))}                                # a probe that broke tested nothing: try it again
+    from_layout = needs_layout(steps)
+    # Probes and replays are left out before the limit: after one busy night they were the
+    # newest 396 episodes, filled the window, and every rule found nothing to be tried on.
+    eps = db.query("SELECT id, confidential FROM episodes WHERE status != 'open' AND split='train'"
+                   " AND NOT EXISTS (SELECT 1 FROM json_each(COALESCE(NULLIF(episodes.tags, ''), '[]'))"
+                   " WHERE value IN ('probe', 'replay')) ORDER BY created_at DESC LIMIT ?", (SCAN_EPISODES,))
     cache: dict = {}
     found: list[dict] = []
     for ep in eps:
-        if {"probe", "replay"} & set(loads(ep["tags"], []) or []):
-            continue
         states = _states_of(platform, ep["id"], cache)
         for i, s in enumerate(states):
             if not conds <= set(s["tags"]) or (ep["id"], s["seq"]) in probed:
@@ -173,7 +196,10 @@ def candidate_states(platform, entry: dict, max_states: int = 6,
                 continue
             if _changes_config(steps, s["config"]) is False:
                 continue
-            found.append({**s, "confidential": bool(ep["confidential"])})
+            seed = platform.service.layout_at(ep["id"], s["seq"]) if from_layout else None
+            if from_layout and seed is None:
+                continue
+            found.append({**s, "confidential": bool(ep["confidential"]), "seed": seed})
             break
         if len(found) >= 4 * max_states:
             break
@@ -191,7 +217,13 @@ def candidate_states(platform, entry: dict, max_states: int = 6,
 def judge(recorded: dict, probe: dict | None) -> str:
     """classify-like verdict of the probe's solve against the recorded state."""
     probe = probe or {}
+    if (recorded.get("verifier") or {}).get("pass") is False and (probe.get("verifier") or {}).get("pass"):
+        # An unrouted placement or a relaxed rule scores lower than any real layout:
+        # the first layout that passes is the improvement, whatever the two scores say.
+        return "helpful"
     was, now_solved = recorded.get("status") in SOLVED, probe.get("status") in SOLVED
+    if (recorded.get("delta") or {}).get("unrouted") and not now_solved:
+        return "neutral"                                # no layout before, none now
     delta: dict = {"baseline": False, "feasible": now_solved}
     if was:
         delta["feasibility_lost"] = not now_solved
@@ -219,6 +251,8 @@ def _probe_state(platform, entry_id: str, steps: list[tuple[str, dict]], s: dict
         pe = svc.create_episode(task=f"precision probe {entry_id} on {s['episode_id']} step {s['seq']}",
                                 operator=op, config=cfg, split="train", confidential=s["confidential"],
                                 parent_id=s["episode_id"], tags=["probe", f"probe:{entry_id}"])["id"]
+        if s.get("seed"):
+            svc.seed_layout(pe, s["seed"], op)
         before = svc.state(pe)["config"]
         for name, params in steps:
             out = svc.execute(pe, name, params, op, note=note)

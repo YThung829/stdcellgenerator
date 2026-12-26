@@ -99,12 +99,12 @@ CELLGEN_OPENCODE_BIN=$(which opencode) \
 cd apps/web && npm install && npm run dev
 ```
 
-開 <http://localhost:5173> 就是開發區:
+開 <http://localhost:5180> 就是開發區:
 
 ![Tab 1 開發區](images/tab1-studio.png)
 
-前端固定用 5173 埠且不自動改埠——那是 API 預設允許的 CORS 來源,讓 Vite 悄悄換到
-5174 只會讓每一支呼叫失敗。要改 API 位址就設 `VITE_API_BASE`。
+前端固定用 5180 埠且不自動改埠——那是 API 預設允許的 CORS 來源,讓 Vite 悄悄換到
+5181 只會讓每一支呼叫失敗。要改 API 位址就設 `VITE_API_BASE`。
 
 <http://localhost:8000/docs> 是互動式 API 文件:
 

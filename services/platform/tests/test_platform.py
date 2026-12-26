@@ -145,6 +145,75 @@ def test_turning_infeasible_into_a_layout_counts_as_helpful(svc, platform):
     assert classify(out["delta"], out["verifier"]) == "helpful"
 
 
+def test_a_placement_is_judged_only_once_it_is_routed(svc, platform):
+    """"No wires yet" counted as a failed layout and the routed one as a worse score: four of the
+    six AVOID lines the agent was shown said to avoid solve_placement_only."""
+    import sqlite3
+
+    from cellgen_platform.knowledge import classify
+    from cellgen_platform.migrate import recount
+
+    def judged(eid):
+        return [classify(e["result"]["delta"], e["result"]["verifier"]) for e in svc.events(eid) if e.get("result")]
+
+    two = new(svc)                                              # placement, then wires
+    svc.execute(two, "solve_placement_only", {})
+    routed = svc.execute(two, "route_with_placement", {})["result"]
+    assert routed["delta"]["verified_gained"] and "objective" not in routed["delta"]
+    assert judged(two) == ["baseline", "helpful"]
+    svc.execute(two, "finish", {"outcome": "success"})
+
+    after = new(svc)                                            # a verified layout, then the same two steps
+    svc.execute(after, "solve_full", {})
+    place = svc.execute(after, "solve_placement_only", {})["result"]
+    assert place["delta"]["unrouted"] and place["delta"]["verified_lost"] and "objective" not in place["delta"]
+    routed = svc.execute(after, "route_with_placement", {})["result"]
+    assert routed["delta"]["vs_seq"] == 1 and routed["delta"]["objective"] == 0    # against the verified one
+    assert judged(after) == ["baseline", "baseline", "neutral"]
+    svc.execute(after, "finish", {"outcome": "success"})
+
+    stuck = new(svc)                                            # a placement that cannot be routed: nothing lost
+    svc.execute(stuck, "solve_placement_only", {})
+    svc.execute(stuck, "set_objective_weights", {"metal_cost": 9})
+    out = svc.execute(stuck, "route_with_placement", {})["result"]
+    assert out["status"] == "INFEASIBLE" and not out["delta"]["feasibility_lost"] and judged(stuck)[-1] == "neutral"
+    svc.execute(stuck, "finish", {"outcome": "abandoned"})
+
+    placed = "SELECT * FROM playbook WHERE action='solve_placement_only'"
+    assert platform.db.query(placed) == []                      # no verdict, so no rule about it
+    assert platform.db.query("SELECT * FROM model_gaps") == []  # and no "pin has no routing" gaps
+
+    # recount brings records written under the old rule to the same judgements.
+    path = platform.settings.data_dir / "episodes.sqlite"
+    want = {e: judged(e) for e in (two, after, stuck)}
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE results SET delta='{\"baseline\": false, \"feasible\": true, \"objective\": 50}'")
+    db.close()
+    assert judged(two) != want[two]
+    recount(platform.settings.data_dir)
+    assert {e: judged(e) for e in want} == want
+
+
+def test_the_episode_list_shows_the_best_layout_that_passed(svc):
+    def best(eid):
+        return next(e["best_objective"] for e in svc.list_episodes() if e["id"] == eid)
+    eid = new(svc)
+    svc.execute(eid, "solve_placement_only", {})
+    assert best(eid) is None                                    # nothing to show: it has no wires
+    routed = svc.execute(eid, "route_with_placement", {})["result"]["objective"]
+    svc.execute(eid, "solve_placement_only", {})
+    assert best(eid) == routed                                  # not the cheaper, unrouted placement
+
+
+@pytest.mark.parametrize("body, why", [("", "no transistors"), ("MM0 Z A VSS VSS nmos_rvt\n", "nfin")])
+def test_a_netlist_the_engine_cannot_read_is_refused_with_a_reason(svc, body, why):
+    with pytest.raises(ServiceError, match=why):
+        svc.save_netlist(f".SUBCKT FOO A Z VDD VSS\n{body}.ENDS\n")
+    assert svc.list_netlists() == []
+    long = ".SUBCKT FOO A Z VDD VSS\nMM0 Z A VSS VSS nmos_rvt w=46n\n+ l=16n nfin=2\n.ENDS\n"
+    assert svc.save_netlist(long)["cells"] == ["FOO"]
+
+
 def test_episode_time_cap_holds_whatever_the_action_asks(svc, platform):
     eid = new(svc, config={"time_limit": 60, "time_cap": 90})
     out = svc.execute(eid, "solve_full", {"time_limit": 300})
@@ -173,7 +242,7 @@ def test_cloud_models_cannot_touch_confidential_designs(svc):
     with pytest.raises(ServiceError) as exc:
         svc.create_episode(task="x", operator="cloud_model", confidential=True)
     assert exc.value.status == 403
-    nl = svc.save_netlist(".SUBCKT FOO A Z VDD VSS\nMM0 Z A VSS VSS nmos_rvt\n.ENDS\n", confidential=True)
+    nl = svc.save_netlist(".SUBCKT FOO A Z VDD VSS\nMM0 Z A VSS VSS nmos_rvt nfin=2\n.ENDS\n", confidential=True)
     with pytest.raises(ServiceError):
         svc.create_episode(task="x", operator="cloud_model", config={"cell": "FOO", "netlist_id": nl["id"]})
 
@@ -495,6 +564,54 @@ def test_agent_out_of_steps_keeps_its_verified_layout(platform):
                FakeLLM([("solve_full", {}), ("query_state", {})]), max_steps=2).run(eid, "t")
     ep = svc.episode(eid)
     assert ep["status"] == "success" and "best verified objective" in ep["outcome_note"]
+
+
+def test_giving_up_with_a_verified_layout_in_hand_is_a_success(platform):
+    """A model that says "abandoned" after a layout passed every check still delivered it."""
+    from cellgen_platform import datasets as D
+    from cellgen_platform.agent import LocalAgent
+
+    svc = platform.service
+
+    def run(calls):
+        eid = svc.create_episode(task="t", operator="local_model", config={"cell": "INV_X1"})["id"]
+        LocalAgent(svc, platform.knowledge, platform.predictor, FakeLLM(calls)).run(eid, "t")
+        return svc.episode(eid)
+
+    ep = run([("solve_full", {}), ("set_objective_weights", {"metal_cost": 9}), ("solve_full", {}),
+              ("finish", {"outcome": "abandoned", "summary": "no better one"})])
+    assert ep["status"] == "success" and ep["outcome_note"].startswith("no better one [finished as abandoned")
+    assert "step 1 is verified: objective 1030" in ep["outcome_note"]
+    case = platform.db.one("SELECT outcome FROM cases WHERE episode_id=?", (ep["id"],))
+    assert case["outcome"] == "success"
+    assert ep["id"] not in {r["id"] for r in D.sft_records(svc)}       # but it is not a habit to teach
+    assert run([("solve_full", {}), ("finish", {"outcome": "success"})])["id"] in {r["id"] for r in D.sft_records(svc)}
+
+    eid = svc.create_episode(task="t", config={"cell": "INV_X1"})["id"]   # a person's own word stands
+    svc.execute(eid, "solve_full", {})
+    svc.execute(eid, "finish", {"outcome": "abandoned"})
+    assert svc.episode(eid)["status"] == "abandoned"
+
+
+def test_repair_outcomes_fixes_only_a_models_verified_give_ups(platform):
+    from cellgen_platform.check import run as check
+    from cellgen_platform.migrate import repair_outcomes
+
+    svc, ids = platform.service, {}
+    for name, op, cfg in (("model", "local_model", {}), ("person", "human", {}),
+                          ("nothing", "local_model", {"overrides": {"metal_cost": 9}})):
+        ids[name] = svc.create_episode(task="t", operator=op, config={"cell": "INV_X1", **cfg})["id"]
+        svc.execute(ids[name], "solve_full", {}, op)
+        svc.close(ids[name], "abandoned", "gave up", op)            # how the old code recorded it
+    path = platform.settings.data_dir / "episodes.sqlite"
+    assert repair_outcomes(path, dry_run=True)["repaired"] == 1 and svc.episode(ids["model"])["status"] == "abandoned"
+    assert [e["episode"] for e in repair_outcomes(path)["episodes"]] == [ids["model"]]
+    assert {n: svc.episode(i)["status"] for n, i in ids.items()} == {
+        "model": "success", "person": "abandoned", "nothing": "abandoned"}
+    assert "gave up [recorded as abandoned until repaired" in svc.episode(ids["model"])["outcome_note"]
+    assert platform.db.one("SELECT outcome FROM cases WHERE episode_id=?", (ids["model"],))["outcome"] == "success"
+    assert check(platform.db, platform.settings.data_dir, platform.settings)["ok"]
+    assert repair_outcomes(path)["repaired"] == 0
 
 
 def test_agent_out_of_steps_with_nothing_verified_is_abandoned(platform):

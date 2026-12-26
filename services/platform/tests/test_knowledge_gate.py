@@ -223,6 +223,69 @@ def test_probe_due_and_not_probeable_entries(svc, platform):
     assert PR.probe(platform, "pb-0302")["probeable"] is False
 
 
+def test_an_action_that_needs_a_placement_is_probed_on_the_recorded_one(svc, platform):
+    """route_with_placement failed all 55 night probes: a fresh probe episode had no placement to route."""
+    from cellgen_platform import actions as A
+    from cellgen_platform.modelconfig import ModelConfig
+    route = 'route_with_placement{"keep_flip": true}'
+    for name in PR.NEEDS_LAYOUT:                            # the list is exactly the actions that read a placement
+        assert name in A.REGISTRY
+    with pytest.raises(A.ActionError):
+        A.get("route_with_placement").apply(ModelConfig(cell="INV_X1", preset="FinFET_4T_SH"),
+                                            A.get("route_with_placement").params(), A.Context())
+    assert PR.needs_layout([("route_with_placement", {})])
+    assert not PR.needs_layout([("solve_placement_only", {}), ("route_with_placement", {})])
+    assert not PR.needs_layout([("enable_dummy_slots", {"count": 2}), ("solve_full", {})])
+
+    routed = plain(svc, 1)[0]                               # already routed: routing it again changes nothing
+    placed = new(svc)                                       # a placement with no wires yet
+    svc.execute(placed, "solve_placement_only", {})
+    svc.execute(placed, "finish", {"outcome": "abandoned"})
+    stuck = new(svc, config={"overrides": {"metal_cost": 9}})   # never had a layout: not a state for this action
+    svc.execute(stuck, "solve_full", {})
+    svc.execute(stuck, "finish", {"outcome": "abandoned"})
+    _insert(platform.db, "pb-0601", route, 2)
+    platform.db.execute("INSERT INTO precision_probes (entry_id, episode_id, state_seq, outcome, run_at)"
+                        " VALUES ('pb-0601', ?, 1, 'error', 1.0)", (routed,))   # last night's broken probe
+    platform.knowledge.recompute_precision()
+
+    platform.db.execute("UPDATE results SET metrics=json_remove(metrics, '$.solver_objective')")   # an old record
+    score = svc.layout_at(placed, 1)["objective"]
+
+    before = len(platform.service.runner.calls)
+    out = PR.probe(platform, "pb-0601")
+    assert {r["episode_id"]: r["outcome"] for r in out["results"]} == {routed: "neutral", placed: "helpful"}, out
+    calls = platform.service.runner.calls[before:]
+    assert len(calls) == 2 and all(c.pinned for c in calls)     # one solve per probe, on the recorded placement
+    pe = next(r["probe_episode"] for r in out["results"] if r["episode_id"] == placed)
+    evs = svc.events(pe)
+    assert [e["action"] for e in evs] == ["solve_placement_only", "route_with_placement", "finish"]
+    assert f"layout taken from {placed} step 1" in evs[0]["note"]
+    assert evs[0]["result"]["objective"] == score
+    assert svc.episode(pe)["status"] == "success"
+    assert PR.probe(platform, "pb-0601")["results"] == []       # both probed now; the stuck one never applies
+    from cellgen_platform.predictor import build_samples, count_samples
+    assert count_samples(platform.db) == len(build_samples(svc)) == 0   # probes are not training samples
+
+
+def test_many_probes_do_not_hide_the_recorded_episodes(svc, platform, monkeypatch):
+    """After one night the newest 396 episodes were probes: every rule found no state to be tried on."""
+    eid = plain(svc, 1)[0]
+    monkeypatch.setattr(PR, "SCAN_EPISODES", 3)
+    for i in range(4):
+        p = new(svc, tags=["probe", "probe:pb-0001"] if i % 2 else ["replay"])
+        svc.execute(p, "solve_full", {})
+        svc.execute(p, "finish", {"outcome": "success"})
+    entry = {"id": "pb-0001", "conditions": "[]", "evidence": "[]", "action": DUMMY2}
+    assert [s["episode_id"] for s in PR.candidate_states(platform, entry)] == [eid]
+
+
+def test_a_placement_alone_is_not_replayed():
+    ok, reason, _ = PR.probeable("solve_placement_only")
+    assert not ok and "還沒接線" in reason
+    assert PR.probeable('solve_placement_only + route_with_placement{"keep_flip": true}')[0]
+
+
 def test_confidential_states_are_probed_locally_and_mark_the_entry(svc, platform):
     plain(svc, 1, confidential=True)
     _insert(platform.db, "pb-0401", DUMMY2, 2)

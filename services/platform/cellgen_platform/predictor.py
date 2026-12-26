@@ -14,8 +14,10 @@ held-out episodes -- about 20% of the train split, picked by a hash of the
 episode id, so an episode held out once is held out forever and no gated
 version has ever trained on it -- by pairwise rank accuracy, MAE of the
 relative delta and feasibility Brier score. The candidate becomes active only
-if it is no worse (rank accuracy >= active - tol and Brier <= active + tol);
-otherwise it is *rejected*. Inference reads the active version, never merely
+if it is no worse (rank accuracy >= active - tol and Brier <= active + tol) and
+ranks better than a coin toss; otherwise it is *rejected*. An active version
+from before the split has seen the exam, so its training data is refit without
+the held-out episodes and that model sits the same exam. Inference reads the active version, never merely
 the newest one. Every decision lands in the ``promotions`` table.
 
 F6: the rankings an agent is shown are logged (``log_shown``) and later
@@ -53,6 +55,8 @@ STATUSES = ("candidate", "active", "rejected", "retired")
 MIN_COMPARE = 5
 # |relative change| below this counts as "no change" when signs are compared.
 SIGN_EPS = 1e-3
+# Rank accuracy of a coin toss: a candidate below it would mislead, however bad the active one is.
+CHANCE = 0.5
 
 # Columns this package adds to db.py's predictor_versions (guarded ALTER TABLE).
 _COLUMNS = {"status": "TEXT", "eval": "TEXT", "promoted_at": "REAL", "pool_samples": "INTEGER"}
@@ -135,10 +139,11 @@ def build_samples(service) -> list[dict]:
     """(before-vector, action chain, outcome) for every non-baseline solve."""
     samples = []
     # The test split is the judge: it must never become training data (SPEC invariant 2).
+    # A probe repeats a recorded state under a new id, which could land a held-out state in training.
     # Confidential designs stay out too: rankings reach cloud operators, and a mean over
     # one sample would tell them how one customer cell reacted.
     for row in service.db.query("SELECT id FROM episodes WHERE tags NOT LIKE '%replay%' AND split != 'test'"
-                                " AND confidential = 0"
+                                " AND tags NOT LIKE '%\"probe\"%' AND confidential = 0"
                                 " ORDER BY created_at, id"):
         ep = service.episode(row["id"], full=True)
         cfg = ep["initial_config"]
@@ -186,6 +191,7 @@ def count_samples(db: Database) -> int:
         " JOIN episodes e ON e.id = v.episode_id"
         f" WHERE v.kind = 'action' AND v.action IN ({marks})"
         " AND e.split = 'train' AND e.tags NOT LIKE '%replay%' AND e.confidential = 0"
+        " AND e.tags NOT LIKE '%\"probe\"%'"
         " AND COALESCE(json_extract(r.delta, '$.baseline'), 0) = 0"
         " AND EXISTS (SELECT 1 FROM events v2 JOIN results r2 ON r2.event_id = v2.id"
         "             WHERE v2.episode_id = v.episode_id AND v2.seq < v.seq AND v2.kind = 'action'"
@@ -354,7 +360,7 @@ class EffectPredictor:
                        "feasible_acc": own["feasible_acc"], "rel_mae": own["rel_mae"],
                        "pairwise_rank_acc": own["pairwise_rank_acc"], "brier": own["brier"]}
             version = self._insert_candidate(bundle, metrics, len(pool))
-            decision, reason, ev = self._gate(version, bundle, held, own)
+            decision, reason, ev = self._gate(version, bundle, held, own, fit)
             self._decide(version, decision, reason, ev)
             status = "active" if decision == "promoted" else "rejected"
             return {"trained": True, "version": version, **metrics, "status": status, "reason": reason,
@@ -372,7 +378,8 @@ class EffectPredictor:
         joblib.dump(bundle, path)
         return version
 
-    def _gate(self, version: int, bundle: dict, held: list[dict], own: dict) -> tuple[str, str, dict]:
+    def _gate(self, version: int, bundle: dict, held: list[dict], own: dict,
+              fit: list[dict]) -> tuple[str, str, dict]:
         tol = self.gate_tol
         split = holdout_split(self.holdout_frac)
         ev = {"split": split, "tol": tol, "candidate_version": version, "active_version": None,
@@ -392,15 +399,20 @@ class EffectPredictor:
         else:
             # The active version predates this split (or used another fraction), so
             # it may have trained on today's held-out episodes, which would flatter it.
+            known = [s for s in fit if (s.get("created_at") or 0) <= row["created_at"]]
             newer = [s for s in held if (s.get("created_at") or 0) > row["created_at"]]
-            if len(newer) >= MIN_COMPARE:
+            if len(known) >= self.min_samples:
+                act = _evaluate(_fit(known, _empirical(known)), held)
+                ev["compared_on"] = (f"held-out split; v{row['version']} trained on part of it, so its own training"
+                                     " data was refit without it")
+                ev["active_as_is"] = _evaluate(current, held)
+            elif len(newer) >= MIN_COMPARE:
                 cand, act = _evaluate(bundle, newer), _evaluate(current, newer)
                 ev["compared_on"] = f"held-out episodes newer than v{row['version']}"
                 ev["candidate"] = cand
             else:
-                m = loads(row["metrics"], {}) or {}
-                act = {k: m.get(k) for k in ("pairwise_rank_acc", "rel_mae", "brier")} | {"n": m.get("samples")}
-                ev["compared_on"] = f"v{row['version']} predates the held-out split: its recorded test metrics"
+                act = _evaluate(current, held)
+                ev["compared_on"] = f"held-out split, part of which v{row['version']} may have trained on"
         ev["active"] = act
         checks, ok = [], True
         ca, aa = cand.get("pairwise_rank_acc"), act.get("pairwise_rank_acc")
@@ -413,6 +425,10 @@ class EffectPredictor:
             checks.append(f"feasibility Brier {cb:.4f} vs {ab:.4f}")
         if not checks:
             return "rejected", f"nothing to compare on ({len(held)} held-out samples); v{row['version']} stays", ev
+        if ok and ca is not None and ca < CHANCE:
+            ev["chance"] = CHANCE
+            return "rejected", (f"no worse than v{row['version']}, but it ranks worse than a coin toss"
+                                f" ({ca:.3f} < {CHANCE:g}): " + "; ".join(checks)), ev
         verdict = "no worse than" if ok else "worse than"
         return ("promoted" if ok else "rejected"), f"{verdict} v{row['version']} (tol {tol:g}): " + "; ".join(checks), ev
 

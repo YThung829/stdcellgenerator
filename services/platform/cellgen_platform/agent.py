@@ -85,12 +85,15 @@ class ChatClient:
     """Minimal OpenAI-compatible client (httpx; no SDK dependency)."""
 
     def __init__(self, base_url: str, model: str, api_key: str = "ollama", timeout: float = 600,
-                 num_ctx: int | None = None):
+                 num_ctx: int | None = None, max_tokens: int | None = None):
         self.base_url = os.environ.get("AGL_OPENAI_BASE_URL") or base_url
         self.model = model
         self.api_key = os.environ.get("AGL_KEY") or api_key
         self.timeout = timeout
         self.num_ctx = num_ctx
+        # A model sometimes never stops thinking. Ollama's own limit is none at all (it drops
+        # the oldest text and goes on), so a reply that needs 10 s ran until the 600 s timeout.
+        self.max_tokens = max_tokens
         self.last_usage: dict = {}
         # Ollama's OpenAI-compatible endpoint cannot set the context size, its
         # native one can. Behind a training gateway (AGL) stay on /v1.
@@ -101,18 +104,26 @@ class ChatClient:
             if ":11434" in root or os.environ.get("CELLGEN_LLM_OLLAMA") == "1":
                 self.ollama_root = root
 
-    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3) -> dict:
+    def chat(self, messages: list[dict], tools: list[dict] | None = None, temperature: float = 0.3,
+             think: bool | None = None) -> dict:
+        """``last_usage["truncated"]`` afterwards: did the reply hit ``max_tokens``?
+        ``think=False`` answers without a reasoning pass (Ollama only)."""
         if self.ollama_root:
-            return self._chat_ollama(messages, tools, temperature)
+            return self._chat_ollama(messages, tools, temperature, think)
         body = {"model": self.model, "messages": messages, "temperature": temperature, "stream": False}
         if tools:
             body["tools"] = tools
+        if self.max_tokens:
+            body["max_tokens"] = self.max_tokens
         r = httpx.post(f"{self.base_url.rstrip('/')}/chat/completions", json=body, timeout=self.timeout,
                        headers={"Authorization": f"Bearer {self.api_key}"})
         r.raise_for_status()
-        return r.json()["choices"][0]["message"]
+        choice = r.json()["choices"][0]
+        self.last_usage = {"truncated": choice.get("finish_reason") == "length"}
+        return choice["message"]
 
-    def _chat_ollama(self, messages: list[dict], tools: list[dict] | None, temperature: float) -> dict:
+    def _chat_ollama(self, messages: list[dict], tools: list[dict] | None, temperature: float,
+                     think: bool | None = None) -> dict:
         """Ollama /api/chat with num_ctx; returns an OpenAI-shaped message."""
         native = []
         for m in messages:
@@ -125,14 +136,17 @@ class ChatClient:
                 n["tool_name"] = m["name"]
             native.append(n)
         body = {"model": self.model, "messages": native, "stream": False,
-                "options": {"temperature": temperature, "num_ctx": self.num_ctx}}
+                "options": {"temperature": temperature, "num_ctx": self.num_ctx,
+                            **({"num_predict": self.max_tokens} if self.max_tokens else {})}}
+        if think is not None:
+            body["think"] = think
         if tools:
             body["tools"] = tools
         r = httpx.post(f"{self.ollama_root}/api/chat", json=body, timeout=self.timeout)
         r.raise_for_status()
         data = r.json()
         self.last_usage = {"prompt_tokens": data.get("prompt_eval_count"), "completion_tokens": data.get("eval_count"),
-                           "num_ctx": self.num_ctx}
+                           "num_ctx": self.num_ctx, "truncated": data.get("done_reason") == "length"}
         msg = data.get("message") or {}
         out = {"role": "assistant", "content": msg.get("content") or ""}
         calls = msg.get("tool_calls") or []
@@ -144,7 +158,13 @@ class ChatClient:
         return out
 
     def complete(self, prompt: str) -> str:
-        return self.chat([{"role": "user", "content": prompt}]).get("content") or ""
+        msgs = [{"role": "user", "content": prompt}]
+        text = self.chat(msgs).get("content") or ""
+        if self.last_usage.get("truncated") and self.ollama_root:
+            # It was still thinking at the limit: ask once more for the answer alone.
+            logger.warning(f"{self.model} hit the {self.max_tokens}-token limit; asking again without thinking")
+            text = self.chat(msgs, think=False).get("content") or ""
+        return text
 
     def ping(self) -> dict:
         """Reachability without loading a model: list models only."""
@@ -314,7 +334,7 @@ class ScriptedPolicy:
             on_step and on_step(f"{pick['action']} {pick['params']} -> {out['result']['status']} "
                                 f"{out['result']['objective']}")
             d = (out.get("result") or {}).get("delta") or {}
-            if d.get("feasibility_lost") or (d.get("objective") or 0) > 0:
+            if not d.get("feasible", True) or d.get("verified_lost") or (d.get("objective") or 0) > 0:
                 # Undo: restore the previous knobs through actions (no back door).
                 _restore(service, episode_id, before, op)
         best = service.state(episode_id)["best_result"]
@@ -484,6 +504,10 @@ class LocalAgent:
             logger.warning(f"[{episode_id}] prompt {usage['prompt_tokens']} tokens near context {usage['num_ctx']}")
             if run:
                 run.log.append(f"warning: prompt {usage['prompt_tokens']} tokens near the {usage['num_ctx']} context")
+        if usage.get("truncated"):
+            logger.warning(f"[{episode_id}] the model's reply hit the token limit and was cut off")
+            if run:
+                run.log.append("warning: the reply hit the token limit and was cut off")
         content = _strip_think(reply.get("content") or "")
         calls = reply.get("tool_calls") or []
         svc.record_message(episode_id, "assistant", content, tool_calls=calls or None, model=self.client.model)

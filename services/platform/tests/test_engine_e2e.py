@@ -43,7 +43,13 @@ def test_placement_only_is_fast_and_legal(tmp_path):
     p = Platform(Settings(data_dir=tmp_path / "data", engine_src=REPO_ROOT / "engine"))
     svc = p.service
     eid = svc.create_episode(task="two-stage", config={"cell": "OAI22_X1", "time_limit": 60})["id"]
-    plc = svc.execute(eid, "solve_placement_only", {})["result"]
-    assert plc["status"] == "OPTIMAL" and plc["walltime"] < 30
-    routed = svc.execute(eid, "route_with_placement", {})["result"]
+    # Several placements are optimal, some of them cannot be routed, and which one a multi-threaded
+    # solve returns varies: another seed is the normal next move. Illegal placements never route.
+    for seed in range(4):
+        plc = svc.execute(eid, "solve_placement_only", {"seed": seed})["result"]
+        assert plc["status"] == "OPTIMAL" and plc["walltime"] < 30
+        routed = svc.execute(eid, "route_with_placement", {})["result"]
+        if routed["status"] in ("OPTIMAL", "FEASIBLE"):
+            break
     assert routed["status"] in ("OPTIMAL", "FEASIBLE"), routed["error"]
+    assert routed["verifier"]["pass"]

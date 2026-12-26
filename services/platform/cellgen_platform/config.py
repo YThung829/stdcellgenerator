@@ -32,6 +32,9 @@ class Settings:
     # alone is ~3.5k tokens, so the prompt would be silently truncated. Only
     # Ollama's native API accepts num_ctx, so the client uses it when it can.
     llm_num_ctx: int = field(default_factory=lambda: int(_env("LLM_NUM_CTX", "16384")))
+    # Longest reply. Normal ones stay under ~3,500 tokens; without a limit a model that
+    # loops while thinking runs until the 10-minute timeout.
+    llm_max_tokens: int = field(default_factory=lambda: int(_env("LLM_MAX_TOKENS", "8192")))
     # The LLM reflector costs a model call per episode; off by default so the
     # knowledge loop never competes with other GPU work unless asked to.
     llm_reflector: bool = field(default_factory=lambda: _env("LLM_REFLECTOR", "0") == "1")
@@ -49,7 +52,7 @@ class Settings:
     max_parallel_solves: int = field(default_factory=lambda: int(_env("MAX_PARALLEL_SOLVES", "2")))
     # [flywheel] orchestrator triggers (closed episodes) and switches. FLYWHEEL_AUTO:
     # "1" run queued stages in a background thread, "0" only on tick, "" = on for the
-    # main store (data/platform) only, so tests and experiment copies never self-run.
+    # main store only: data/platform, or the folder CELLGEN_PLATFORM_DATA names (set 0 for a copy).
     flywheel_auto: str = field(default_factory=lambda: _env("FLYWHEEL_AUTO", ""))
     flywheel_reflect: bool = field(default_factory=lambda: _env("FLYWHEEL_REFLECT", "0") == "1")
     flywheel_precision_every: int = field(default_factory=lambda: int(_env("FLYWHEEL_PRECISION_EVERY", "10")))

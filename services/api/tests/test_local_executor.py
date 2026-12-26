@@ -275,3 +275,33 @@ def test_a_run_lost_in_an_api_restart_is_closed(tmp_path, engine):
         assert seen == []
     finally:
         svc.shutdown()
+
+
+def test_reading_the_store_while_a_run_writes_it(tmp_path):
+    """On Windows a read that met the rename failed with "Permission denied": a 500 for the page."""
+    import threading
+
+    from cellgen_api.store import FileStore
+    store, stop, errors = FileStore(tmp_path / "s"), threading.Event(), []
+    store.put("runs", "r1", {"_id": "r1", "n": 0})
+
+    def write():
+        n = 0
+        while not stop.is_set():
+            n += 1
+            store.put("runs", "r1", {"_id": "r1", "n": n, "log": "x" * 2000})
+
+    def read():
+        while not stop.is_set():
+            try:
+                assert store.get("runs", "r1")["_id"] == "r1" and len(store.list("runs")) == 1
+            except Exception as exc:
+                errors.append(repr(exc))
+                return
+
+    threads = [threading.Thread(target=f) for f in (write, read, read)]
+    [t.start() for t in threads]
+    time.sleep(1.5)
+    stop.set()
+    [t.join() for t in threads]
+    assert errors == [] and store.get("runs", "missing") is None

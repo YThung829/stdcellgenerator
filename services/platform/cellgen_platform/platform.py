@@ -50,7 +50,7 @@ class Platform:
             netlist_dir=settings.netlist_dir, versions=versions,
             defaults={"time_limit": settings.default_time_limit, "seed": settings.default_seed},
             drc_deck=settings.drc_deck)
-        llm = self.chat_client().complete if settings.llm_reflector else None
+        llm = self.reflect_client().complete if settings.llm_reflector else None
         self.knowledge = Knowledge(self.db, settings.wiki_dir, threshold=settings.playbook_threshold,
                                    engine_version=self.engine_version, llm=llm,
                                    reflector_rounds=settings.reflector_rounds)
@@ -112,7 +112,12 @@ class Platform:
                 act = None
             if act:
                 model, base_url = act["ollama_model"], act.get("serve_url") or base_url
-        return ChatClient(base_url, model or s.llm_model, s.llm_api_key, num_ctx=s.llm_num_ctx)
+        return ChatClient(base_url, model or s.llm_model, s.llm_api_key, num_ctx=s.llm_num_ctx,
+                          max_tokens=s.llm_max_tokens)
+
+    def reflect_client(self) -> ChatClient:
+        """The base model: a fine-tuned version learned to operate the tools, not to write lessons."""
+        return self.chat_client(self.settings.llm_model)
 
     def rules(self) -> list[dict]:
         try:

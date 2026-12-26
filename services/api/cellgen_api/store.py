@@ -81,15 +81,26 @@ class FileStore(Store):
                     raise
                 time.sleep(0.01)
 
+    @staticmethod
+    def _read(path: Path) -> dict | None:
+        for attempt in range(50):
+            try:
+                return json.loads(path.read_text())
+            except FileNotFoundError:            # never there, or deleted since it was listed
+                return None
+            except PermissionError:              # Windows: a writer is renaming over it right now
+                if attempt == 49:
+                    raise
+                time.sleep(0.01)
+
     def get(self, collection: str, doc_id: str) -> dict | None:
-        p = self._path(collection, doc_id)
-        return json.loads(p.read_text()) if p.is_file() else None
+        return self._read(self._path(collection, doc_id))
 
     def list(self, collection: str) -> list[dict]:
         d = self.root / collection
         if not d.is_dir():
             return []
-        docs = [json.loads(p.read_text()) for p in d.glob("*.json")]
+        docs = [doc for p in d.glob("*.json") if (doc := self._read(p)) is not None]
         return sorted(docs, key=lambda x: x.get("created_at", 0), reverse=True)
 
     def delete(self, collection: str, doc_id: str) -> None:

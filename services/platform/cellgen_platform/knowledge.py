@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS precision_probes (
     episode_id    TEXT NOT NULL,            -- the episode the replayed state was recorded in
     state_seq     INTEGER NOT NULL,         -- the solve whose resulting state was replayed
     probe_episode TEXT,                     -- the probe's own episode (tags probe, probe:<entry>)
-    outcome       TEXT NOT NULL,            -- helpful | harmful | neutral (trials), noop | error (not counted)
+    outcome       TEXT NOT NULL,            -- helpful | harmful | neutral (trials), noop | error | void (not counted)
     score_before  REAL,
     score_after   REAL,
     status_before TEXT,
@@ -185,10 +185,14 @@ def classify(delta: dict, verifier: dict) -> str:
         return "harmful"
     if delta.get("feasible") is False:
         return "neutral"           # still INFEASIBLE, as it was before this step
+    if delta.get("unrouted"):
+        # Half of a two-stage solve: only the routing step can tell. Counting "no wires yet" as a
+        # failed check taught the agent to AVOID solve_placement_only.
+        return "baseline"
     if verifier and verifier.get("pass") is False:
         return "harmful"
-    if delta.get("feasibility_gained"):
-        return "helpful"           # INFEASIBLE before, a verified layout now
+    if delta.get("feasibility_gained") or delta.get("verified_gained"):
+        return "helpful"           # no layout that passed before, a verified one now
     d = delta.get("objective")
     if d is None:
         return "neutral"

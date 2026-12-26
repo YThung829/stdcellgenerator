@@ -60,7 +60,7 @@ uvicorn cellgen_api.main:app --port 8000 --app-dir services/api
 cd apps/web && npm run dev
 ```
 
-開 <http://localhost:5173>。
+開 <http://localhost:5180>。
 
 ### provider key 是必要的
 
@@ -79,10 +79,10 @@ export CELLGEN_SANDBOX_ENV=MY_COMPANY_LLM_TOKEN
 
 ### 前端連不到後端時
 
-前端固定在 5173 埠且不自動換埠,因為那是 API 預設允許的 CORS 來源。要改:
+前端固定在 5180 埠且不自動換埠,因為那是 API 預設允許的 CORS 來源。要改:
 
 ```bash
-export CELLGEN_CORS_ORIGINS=http://your-host:5173   # 後端
+export CELLGEN_CORS_ORIGINS=http://your-host:5180   # 後端
 export VITE_API_BASE=http://your-host:8000          # 前端
 ```
 
@@ -149,7 +149,7 @@ environment:
 | `CELLGEN_DATA_ROOT` | `./.cellgen` | 沙盒、store、run 產出 |
 | `CELLGEN_REDIS_URL` | `redis://127.0.0.1:6379/0` | Tab 2 的 broker |
 | `CELLGEN_MONGO_URL` | 未設 | 設了用 MongoDB,連不上退回檔案儲存 |
-| `CELLGEN_CORS_ORIGINS` | `http://localhost:5173` | 允許的前端來源 |
+| `CELLGEN_CORS_ORIGINS` | `http://localhost:5180` | 允許的前端來源 |
 | `CELLGEN_SANDBOX_ENV` | 未設 | 額外轉發進沙盒的變數名,逗號分隔 |
 | `CELLGEN_IDLE_PAUSE_SECONDS` | `1800` | 閒置多久自動暫停沙盒;`0` 關閉 |
 | `CELLGEN_SOLVER_WORKERS` | `8` | OR-Tools 每次 solve 的 search worker 數 |

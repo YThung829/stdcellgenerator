@@ -19,8 +19,8 @@ from cellgen_platform.service import ServiceError
 
 PRESET = "FinFET_4T_SH"
 CDL = """.SUBCKT INV_X1 I ZN VDD VSS
-MM0 ZN I VSS VSS nmos_rvt
-MM1 ZN I VDD VDD pmos_rvt
+MM0 ZN I VSS VSS nmos_rvt nfin=2
+MM1 ZN I VDD VDD pmos_rvt nfin=2
 .ENDS
 """
 

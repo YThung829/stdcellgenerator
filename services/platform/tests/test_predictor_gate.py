@@ -147,10 +147,32 @@ def test_a_version_from_before_the_split_is_compared_fairly(plat):
     p.db.execute("UPDATE predictor_versions SET eval=NULL, created_at=0 WHERE version=1")
     v2 = pred.train(samples=true)
     assert v2["status"] == "active" and "newer than v1" in v2["metrics"]["compared_on"]
-    # No newer held-out episodes: the old version's own recorded test metrics are the bar.
-    p.db.execute("UPDATE predictor_versions SET eval=NULL, created_at=? WHERE version=2", (now(),))
+    # v2 has already seen the exam: what it learned from is refit without the held-out episodes.
+    p.db.execute("UPDATE predictor_versions SET eval=NULL, metrics='{\"pairwise_rank_acc\": 1.0}', created_at=?"
+                 " WHERE version=2", (now(),))
     v3 = pred.train(samples=_shuffled(true, held))
-    assert "recorded test metrics" in v3["metrics"]["compared_on"] and v3["status"] == "rejected"
+    ev = v3["metrics"]
+    assert v3["status"] == "rejected" and "refit without it" in ev["compared_on"]
+    assert ev["active"]["n"] == ev["candidate"]["n"] == ev["holdout"]["samples"]    # the same exam for both
+    assert "active_as_is" in ev and ev["active"]["pairwise_rank_acc"] != 1.0        # not its recorded score
+    # The same data on the same exam is a tie, not a loss (0.379 used to meet v7's own 0.811).
+    v4 = pred.train(samples=true)
+    assert v4["status"] == "active" and v4["metrics"]["candidate"] == v4["metrics"]["active"], v4["reason"]
+
+
+def test_a_tie_below_a_coin_toss_is_not_promoted(plat):
+    p, ids, held = plat
+    pred = p.predictor
+    true = build_samples(p.service)
+    flipped = [dict(s) for s in true]                       # learns the opposite of what is true
+    for s in flipped:
+        if s["episode"] not in held and s["rel"] is not None:
+            s["rel"] = -s["rel"]
+    v1 = pred.train(samples=flipped)
+    assert v1["status"] == "active" and v1["pairwise_rank_acc"] < 0.5      # the first: nothing better yet
+    v2 = pred.train(samples=flipped)
+    assert v2["status"] == "rejected" and "coin toss" in v2["reason"] and v2["active_version"] == 1
+    assert pred.train(samples=true)["status"] == "active"
 
 
 def test_inference_reads_the_active_version_not_the_newest(plat):

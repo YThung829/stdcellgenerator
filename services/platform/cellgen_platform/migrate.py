@@ -2,6 +2,7 @@
 
     python -m cellgen_platform.migrate relabel-layers [--db PATH] [--dry-run]
     python -m cellgen_platform.migrate recount [--data DIR] [--dry-run]
+    python -m cellgen_platform.migrate repair-outcomes [--db PATH] [--dry-run]
 
 relabel-layers: results recorded before layouts carried their process's
 layer names labelled wirelength by routing index ("M0" was really PC on
@@ -15,6 +16,13 @@ so the step that turned an INFEASIBLE cell into a layout (dummies, a looser
 weight) never counted for the playbook. Recompute every stored delta with the
 current rule, then reset the action entries' counts (ids and text kept) and
 re-ingest every closed train episode. Insights and their reflector tags stay.
+Also needed after 2026-12-26: a routed layout used to be scored against a placement
+without wires, and the placement itself counted as a failed layout. Replays of an
+action that cannot be judged on its own any more are marked ``void``.
+
+repair-outcomes: a model that ended with "abandoned" (or was stopped) after a layout had
+passed every check was recorded as a failure. Mark those episodes, and the case kept from
+them, as the successes they are; what the model said stays in its finish event.
 """
 from __future__ import annotations
 
@@ -73,14 +81,19 @@ def recompute_deltas(db_path: Path, dry_run: bool = False) -> dict:
     stats = {"results": 0, "changed": 0, "gained": 0}
     for (eid,) in db.execute("SELECT DISTINCT episode_id FROM results").fetchall():
         rows = db.execute(
-            "SELECT r.event_id, r.status, r.objective, r.metrics, r.delta, e.seq FROM results r"
+            "SELECT r.event_id, r.status, r.objective, r.metrics, r.delta, r.verifier, e.seq,"
+            " COALESCE(json_extract(e.config_after, '$.enable_routing'), 1) AS routed FROM results r"
             " JOIN events e ON e.id = r.event_id WHERE r.episode_id=? AND r.status != 'QUERY'"
             " ORDER BY e.seq", (eid,)).fetchall()
-        solved, attempt = None, None
+        solved, attempt, good = None, None, None      # latest solved, latest tried, latest verified
         for r in rows:
             stats["results"] += 1
             metrics = json.loads(r["metrics"] or "{}")
-            d = _delta(solved, r["status"], r["objective"], metrics, None if solved else attempt)
+            verifier = json.loads(r["verifier"] or "{}")
+            passed = verifier.get("pass")
+            ref = good if passed and good and (solved["verifier"].get("pass") is False) else solved
+            d = _delta(ref, r["status"], r["objective"], metrics, None if solved else attempt,
+                       passed=passed, routed=bool(r["routed"]))
             if d != json.loads(r["delta"] or "{}"):
                 stats["changed"] += 1
                 stats["gained"] += bool(d.get("feasibility_gained"))
@@ -88,11 +101,40 @@ def recompute_deltas(db_path: Path, dry_run: bool = False) -> dict:
                     db.execute("UPDATE results SET delta=? WHERE event_id=?", (json.dumps(d), r["event_id"]))
             attempt = {"seq": r["seq"]}
             if r["status"] in SOLVED:
-                solved = {"seq": r["seq"], "objective": r["objective"], "metrics": metrics}
+                solved = {"seq": r["seq"], "objective": r["objective"], "metrics": metrics,
+                          "verifier": verifier, "delta": d}
+                good = solved if passed else good
     if not dry_run:
         db.commit()
     db.close()
     return stats
+
+
+def repair_outcomes(db_path: Path, dry_run: bool = False) -> dict:
+    from cellgen_platform.service import MODELS
+    db = sqlite3.connect(db_path)
+    db.row_factory = sqlite3.Row
+    out = []
+    rows = db.execute(f"SELECT id, outcome_note, tags FROM episodes WHERE status='abandoned' AND operator IN"
+                      f" ({','.join('?' * len(MODELS))})", MODELS).fetchall()
+    for ep in rows:
+        if {"replay", "probe"} & set(json.loads(ep["tags"] or "[]")):
+            continue
+        best = db.execute("SELECT v.seq, r.objective FROM results r JOIN events v ON v.id=r.event_id WHERE r.episode_id=?"
+                          " AND r.status IN ('OPTIMAL','FEASIBLE') AND json_extract(r.verifier,'$.pass')=1"
+                          " ORDER BY r.objective IS NULL, r.objective LIMIT 1", (ep["id"],)).fetchone()
+        if best is None:
+            continue
+        out.append({"episode": ep["id"], "step": best["seq"], "objective": best["objective"]})
+        if not dry_run:
+            note = (f"{ep['outcome_note'] or ''} [recorded as abandoned until repaired: step {best['seq']} is verified,"
+                    f" objective {best['objective']}]").strip()
+            db.execute("UPDATE episodes SET status='success', outcome_note=? WHERE id=?", (note, ep["id"]))
+            db.execute("UPDATE cases SET outcome='success' WHERE episode_id=?", (ep["id"],))
+    if not dry_run:
+        db.commit()
+    db.close()
+    return {"repaired": len(out), "episodes": out}
 
 
 def recount(data_dir: Path, dry_run: bool = False) -> dict:
@@ -105,7 +147,13 @@ def recount(data_dir: Path, dry_run: bool = False) -> dict:
     p = Platform(replace(Settings(), data_dir=data_dir))
     k = p.knowledge
     k.llm = None                         # counting only: no reflection here
-    ids = [r["id"] for r in p.db.query("SELECT id FROM playbook WHERE action IS NOT NULL")]
+    from cellgen_platform.precision import probeable
+    entries = p.db.query("SELECT id, action FROM playbook WHERE action IS NOT NULL")
+    ids = [r["id"] for r in entries]
+    stats["void_trials"] = sum(
+        p.db.execute("UPDATE precision_probes SET outcome='void' WHERE entry_id=? AND outcome IN"
+                     " ('helpful','neutral','harmful')", (r["id"],)).rowcount
+        for r in entries if not probeable(r["action"])[0])
     p.db.execute("UPDATE playbook SET helpful=0, harmful=0, neutral=0, evidence='[]',"
                  " status=CASE WHEN status='retired' THEN 'retired' ELSE 'candidate' END"
                  " WHERE action IS NOT NULL")
@@ -131,8 +179,14 @@ def main(argv: list[str] | None = None) -> None:
     rc = sub.add_parser("recount")
     rc.add_argument("--data", type=Path, default=REPO / "data" / "platform")
     rc.add_argument("--dry-run", action="store_true")
+    ro = sub.add_parser("repair-outcomes")
+    ro.add_argument("--db", type=Path, default=REPO / "data" / "platform" / "episodes.sqlite")
+    ro.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     import sys
+    if args.cmd == "repair-outcomes":
+        print(json.dumps(repair_outcomes(args.db, args.dry_run), ensure_ascii=False, indent=1))
+        return
     if args.cmd == "recount":
         print(recount(args.data, args.dry_run))
         return

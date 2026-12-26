@@ -114,7 +114,7 @@ def explore(platform, job: Job, should_stop, *, cells: list[str], preset: str, e
                        should_stop=should_stop)
         except Exception as exc:
             job.log.append(f"{ep['id']}: failed {exc}")
-            svc.close(ep["id"], "abandoned", str(exc), "auto_explore")
+            svc.close_with_best(ep["id"], str(exc), "auto_explore")
         job.done = i + 1
 
 
@@ -156,7 +156,7 @@ def evaluate(platform, job: Job, should_stop, *, variant: str, tasks: list[dict]
                 agent.run(ep["id"], ep["task"], should_stop=should_stop)
         except Exception as exc:
             job.log.append(f"{t['cell']}: {exc}")
-            svc.close(ep["id"], "abandoned", str(exc), "local_model")
+            svc.close_with_best(ep["id"], str(exc), "local_model")
         job.done = i + 1
     job.summary = summarize_eval(platform, job.episodes)
     platform.db.execute("UPDATE eval_runs SET summary=?, episodes=?, status='done' WHERE id=?",

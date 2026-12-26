@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from experiments import exp1_gate as X
 from cellgen_platform.platform import Platform
 from cellgen_platform.config import REPO_ROOT, Settings
@@ -62,8 +64,19 @@ def test_exp1_pipeline(tmp_path, monkeypatch):
         "SELECT status FROM playbook WHERE action IS NULL")} for v in X.VARIANTS}
     assert st == {"v0": set(), "v1": {"candidate"}, "v2": {"active"}}
 
-    X.run(SimpleNamespace(seeds=1, limit=0))
-    X.run(SimpleNamespace(seeds=1, limit=0))                           # resumable: nothing twice
+    # The gate settings changed after the build: opening v2 re-derives its statuses with the gate on.
+    # On 2026-12-25 that made v2 a second v1, and the whole night compared nothing.
+    platform_at(X.ROOT / "v2").db.execute("DELETE FROM knowledge_meta WHERE key='gate'")
+    assert {r["status"] for r in platform_at(X.ROOT / "v2").db.query(
+        "SELECT status FROM playbook WHERE action IS NULL")} == {"candidate"}
+    # Both arms show the same "UNPROVEN insight" line, so the run is refused rather than wasted.
+    with pytest.raises(SystemExit, match="same thing in every task"):
+        X.run(SimpleNamespace(seeds=1, limit=0))
+    assert not (X.ROOT / "runs.jsonl").exists()
+    X.run(SimpleNamespace(seeds=1, limit=0, force=True))
+    assert {r["status"] for r in platform_at(X.ROOT / "v2").db.query(
+        "SELECT status FROM playbook WHERE action IS NULL")} == {"active"}
+    X.run(SimpleNamespace(seeds=1, limit=0, force=True))               # resumable: nothing twice
     lines = (X.ROOT / "runs.jsonl").read_text().splitlines()
     assert sorted(json.loads(x)["variant"] for x in lines) == ["v0", "v1", "v2"]
     # Test episodes never reach any variant's knowledge.

@@ -135,7 +135,7 @@ def run(args) -> None:
         except Exception as exc:
             log(f"{c['cell']}: agent error {type(exc).__name__}: {exc}")
             if svc.episode(ep["id"])["status"] == "open":
-                svc.close(ep["id"], "abandoned", f"agent error: {exc}"[:300], "local_model")
+                svc.close_with_best(ep["id"], f"agent error: {exc}"[:300], "local_model")
         rec = {"pass_no": args.pass_no, "index": i + 1, **c, "episode": ep["id"],
                "sec": round(time.time() - t0), **_episode_record(p, ep["id"]), "store": _store_counts(p)}
         with paths["runs"].open("a", encoding="utf-8") as f:
@@ -148,7 +148,7 @@ def run(args) -> None:
         if since_train >= RETRAIN_EVERY:
             since_train = 0
             try:
-                log(f"predictor: {p.predictor.train(svc)}")
+                log(f"predictor: {p.predictor.maybe_retrain(min_new=1) or 'no new samples'}")
             except Exception as exc:
                 log(f"predictor training skipped: {exc}")
     write_curve(args.preset)

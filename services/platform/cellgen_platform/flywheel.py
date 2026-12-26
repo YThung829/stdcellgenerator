@@ -318,7 +318,7 @@ class Flywheel:
         fn = getattr(self.p.knowledge, "reflect_pending", None)
         if not callable(fn):
             return _unavailable("補做反思")
-        client = self.p.chat_client()
+        client = self.p.reflect_client()
         ping = client.ping() if hasattr(client, "ping") else {"reachable": True}
         if not ping.get("reachable"):
             return {"status": "skipped", "message": "LLM 連不上，這次不反思"}
@@ -804,7 +804,7 @@ def night_plan(only: list[str] | set[str] | None = None, budgets: dict | None = 
         {"label": "conformance check", "cmd": [py, "-m", "cellgen_platform.check"]}]))
     if only:
         # The order given is the order run: `--only c,d,b` does the short learning stages first.
-        order = list(only)
+        order = sorted(only) if isinstance(only, (set, frozenset)) else list(only)      # a set has no order
         stages = sorted((s for s in stages if s.key in order), key=lambda s: order.index(s.key))
     return stages
 

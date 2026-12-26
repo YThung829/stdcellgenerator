@@ -184,7 +184,8 @@ class WeightsTier(WeightsRegistry):
         if verify:
             from cellgen_platform.agent import ChatClient
             s = self.p.settings
-            c = client or ChatClient(url or s.llm_base_url, info["ollama_model"], s.llm_api_key, num_ctx=s.llm_num_ctx)
+            c = client or ChatClient(url or s.llm_base_url, info["ollama_model"], s.llm_api_key, num_ctx=s.llm_num_ctx,
+                                     max_tokens=s.llm_max_tokens)
             try:
                 check = S.verify_tool_call(c)
             except Exception as exc:
@@ -290,7 +291,7 @@ def evaluate(platform, version: str, n: int = 10, *, time_limit: int = 60, base_
     def make_client(model, url=None):
         if client_factory is not None:
             return client_factory(model)
-        return ChatClient(url or s.llm_base_url, model, s.llm_api_key, num_ctx=s.llm_num_ctx)
+        return ChatClient(url or s.llm_base_url, model, s.llm_api_key, num_ctx=s.llm_num_ctx, max_tokens=s.llm_max_tokens)
 
     arms = {"base": make_client(base_model), "candidate": make_client(row["ollama_model"], row.get("serve_url"))}
     per_task, t0 = [], time.time()
@@ -309,7 +310,7 @@ def evaluate(platform, version: str, n: int = 10, *, time_limit: int = 60, base_
             try:
                 agent.run(eid, t["task"])
             except Exception as exc:
-                platform.service.close(eid, "abandoned", f"agent error: {exc}", "local_model")
+                platform.service.close_with_best(eid, f"agent error: {exc}", "local_model")
             res[arm] = _arm_result(platform.service, eid)
         per_task.append(res)
     succ = {a: sum(r[a]["success"] for r in per_task) for a in arms}

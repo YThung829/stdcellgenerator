@@ -43,6 +43,8 @@ def sft_records(service, include_confidential: bool = False, operators=TEACHERS)
         ep = service.episode(r["id"], full=True)
         if ep["status"] != "success" or ep["operator"] not in operators:
             continue
+        if any(e["action"] == "finish" and e["params"].get("outcome") == "abandoned" for e in ep["events"]):
+            continue            # verified, but its last word was "abandoned": not a habit to teach
         messages = ep["messages"]
         if not messages:
             messages = _synthesize_dialogue(ep)

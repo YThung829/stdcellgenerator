@@ -1,248 +1,137 @@
 # UI review: guided stations and advanced pages
 
-Independent UX and accessibility review, 2026-12-25, 15:52–16:11. Phase 1: findings only, no source edits.
+Second review, 2026-12-26. It replaces the first one (2026-12-25), whose findings are listed at the end with their result today.
 
-- Walked in the built-in browser at 1440×900, 1366×650, 720×450 (200% zoom) and 375×812.
-- Runs used: INV_X1 with 一鍵求解 (stations 1→6), and NAND2_X1 with AI 幫我做 (stopped by hand after 202 s).
-- The code was being edited during the review. Each item says when it was last checked.
-- **P0** = the reader gets stuck. **P1** = the reader is misled, loses work or their place, or cannot read it. **P2** = polish.
-- Screenshots are in `apps/web/review-shots/`.
-- CSS and code marked *tried* was tested live in the browser. Everything else is a proposal.
+**Verdict: ready to present.** No P0 or P1 is open. Two things to do on the presenting computer first:
 
-## Where things stand
+1. Press 「唸給我聽」 once in the browser you will use. Nobody has heard it yet.
+2. Open Ollama before showing 「AI 幫我做」. 「一鍵求解」 works without it.
 
-| Priority | Fixed and re-checked | Still open |
+**P0** = the reader gets stuck. **P1** = the reader is misled, loses work or their place, or cannot read it. **P2** = polish.
+
+## How it was checked
+
+- In the built-in browser, against a separate API on a copy of the data. The live system was not operated.
+- Stations 1 to 6 with `examples/try-me/4-ao21-new.cdl` and 「一鍵求解」, at 1440×900 and 1280×720.
+- Stations 1 to 6 with INV_X1 at 375×812 and at 720×450 (the same as 200% zoom on a 1440×900 screen).
+- Two real 「AI 幫我做」 runs on NAND2_X1, **before** the fixes below: one stopped with 「停下來」 after a checked layout existed, one left and reopened, which ended by itself. Both showed 「完成」 with the checked layout.
+- After the fixes, the AI path was started once with the local AI switched off. A full AI run was not repeated.
+- Every advanced page, with real data.
+- Trouble cases: see the table below.
+- A script measured text size, contrast, line length, italics, button height and sideways scrolling on every page.
+- Every station was walked again after the last change. Build and lint pass (2 old lint warnings in `platform/ui.tsx`).
+
+## Found and fixed in this review
+
+### P1
+
+| # | What was wrong | Now |
 |---|---|---|
-| P0 | P0-1, P0-2 | none |
-| P1 | P1-1 to P1-8 | P1-10 to P1-16 |
-| P1, fixed in code only | P1-9 | |
-| P2 | | list below |
+| R1 | Reloading the page during a run: station 3 said 「還沒開始」, although the system had saved a good layout | It waits for the record, then shows 「完成」 with that layout. No layout: 「上次的排版沒有做完」 and 「啟動」. It gives up after 90 seconds, and 「不等了，重新排」 is there all the time |
+| R2 | Local AI off: a raw `ConnectError: [WinError 10061]` and no way on | 「本機 AI 沒有開」 before and after pressing 「啟動」, with a button 「改用「一鍵求解」」 |
+| R3 | System stopped during a run: 「出了一點問題… network error」 | 「連不上系統」 with the start command to copy |
+| R4 | A circuit file without `nfin`, or one the solver cannot read: 「這顆 cell 比較難」. That blamed the wrong thing | Station 1 says which part is missing. Station 3 says the solver stopped with an error and leads back to station 1 |
+| R5 | An empty file, a picture, or a circuit without transistors got the wrong message or was accepted | Each has its own words and a button 「選別的檔案」. A cell without transistors cannot be chosen |
+| R6 | Station 4 said 「這是一個可以用的排版」. The factory's own rules (DRC) are not connected | 「還沒有檢查。系統還沒接上這個檢查。送工廠前，要另外做。」 on station 4, in the report and in 「唸給我聽」 |
+| R7 | A result with a relaxed rule got the same green box as a clean one | A yellow box: 「檢查過了，但有規則被放寬。」 |
+| R8 | 訓練 showed the predictor's own score of 0.81. In the shared exam it scores 0.38, below a coin toss | 「還沒考」 until a shared exam exists; then that score, next to 「丟銅板是 50%」 |
+| R9 | 系統狀態 said 「採用」 for a fine-tuned model that is not in use | 「通過考試，還沒啟用」, and the number of questions |
+| R10 | On a slow computer the page scrolled past the thing it wanted to show (station 6 landed at the bottom) | The page moves with its own short glide, which cannot overshoot |
 
-**Do these first:** P1-10, P1-11, P1-12. All three are on station 3, on the paths 「AI 幫我做」 and 「我自己來」.
+### P2
 
----
+- Text contrast is now 7:1 or more on all guided pages, buttons included (it was 5.5 to 6.9 for soft, green, blue, red and brand text).
+- 1280×720 (projector): the top of each station is shorter, so the work starts on the first screen.
+- 唸給我聽: uses only voices on this computer, never an online one, because an online voice sends the text away. It says what to do when there is no Chinese voice or when nothing was played.
+- A step that only placed transistors says 「只排了位置，還沒接線」, not 「未通過」. The first layout that passes says 「通過檢查了」.
+- 「新的最佳紀錄」 only for a result that passed every check. The comparison uses finished, successful records only.
+- A file can be dropped anywhere on station 1. A file dropped elsewhere no longer replaces the page.
+- 知識庫, 實驗區, 工作台 and 工作紀錄 say 「連不上系統」 instead of showing empty lists.
+- Rows in the advanced tables can be opened with the keyboard. The 工作紀錄 filters have names and Chinese words.
+- 給 Agent 用: four jump buttons, a different name on every copy button, the card JSON folded, the real project folder in the commands, and a note that curl needs Git Bash.
+- 系統狀態: reasons in plain words. The flywheel promises a record, not that the system gets better every time.
+- Workbench: fits 375 px; numbers are no longer cut off at 1280 px.
 
-## P1, still open
+## Trouble cases
 
-### P1-10. 「停下來」 throws away a good result
-
-- **Where:** `run.ts` `startRun` (the two `AbortError` branches), `S3Run.tsx`. Seen 16:05.
-- **What happens:**
-  - The AI found a layout with score 3,040 at step 2. All checks passed. That was before 85 s.
-  - It kept trying other things. At 202 s I pressed 「停下來」.
-  - 「下一站」 stayed grey. The page said 「選一種做法，再按「啟動」」. The good result cannot be reached from the guide.
-- **Shot:** `48-s3-after-stop.jpg`.
-- **Fix:** after a stop, ask the API for the episode. If it has a result, treat the run as finished.
-
-```ts
-// run.ts, in both AbortError branches
-closeRunning('info')
-const ep = state.episodeId ? await api.episode(state.episodeId).catch(() => null) : null
-if (!live()) return
-const best = ep?.state?.best_result
-if (ep && best) {
-  const pass = best.verifier?.pass === true
-  const out: RunResult = { episode_id: ep.id, outcome: pass ? 'success' : 'unverified', verified: pass, best_objective: best.objective ?? null }
-  set({ phase: 'done', result: out })
-  inp.onFinish(out)
-} else set({ phase: 'stopped' })
-return
-```
-
-- **Copy, with a result:** 「停下來了。已經有一個排好的結果：分數 3,040，檢查通過。」 The bar then shows 「完成！」 and 「下一站」 lights up.
-- **Copy, without a result:** 「停下來了。還沒有結果。可以再按「啟動」，或改用「一鍵求解」。」
-- **For the platform engineer (not a UI fix):** the AI worked on for about 20 s after the stop, then closed the run itself with `finish(abandoned)`. So `ep_6f0ad6fbe6` is stored as 放棄, although step 2 passed every check. Decide whether a run with a verified result may be stored as abandoned.
-- **Also for the platform engineer:** the guide asked for a 30 s limit per solve. The AI called `solve_full` with `time_limit: 120`, and the platform accepted it. These solves took 3–5 s, but a hard cell could run four times longer than the reader was told.
-
-### P1-11. During an AI run, the news appears below the screen
-
-- **Where:** `S3Run.tsx` live view. Seen 16:03–16:05 at 1440×900.
-- **What happens:**
-  - New lines are added at the bottom, under the bar. After step 1 the visible part no longer changes, except the seconds.
-  - At 85 s 「找到最好的排法，分數 3,040，檢查通過。」 was already there, out of sight.
-  - After 「停下來」, the message 「已經停下來了」 is also below the screen.
-  - The first step took about 45 s with nothing new on screen.
-  - The page promises 「大約 1 到 3 分鐘」. At 190 s it still said so.
-- **Shots:** `46-s3-ai-run-waiting.jpg`, `47-s3-ai-result-line-hidden.jpg`.
-- **Fix:** put the news in the box at the top, which is always visible.
-
-| Line in the box | Text |
+| Case | What the reader sees now |
 |---|---|
-| 1, what it does now | 「現在：擺放電晶體並接線。」 (title of the newest line) |
-| 2, once a result exists | ✓ 「目前最好：分數 3,040，檢查通過。」 |
-| 3, time | 「已經過了 1 分 25 秒。」 |
-| 3, after 3 minutes | 「比平常久一點。可以等，也可以按「停下來」。」 |
+| Wrong file type, empty file, no `.SUBCKT`, no transistors, no `nfin` | What is wrong, what to do, 「選別的檔案」 |
+| File with three cells, one of them empty | 「要排哪一個？」; the empty one cannot be chosen |
+| System off, at the start or in the middle of a run | 「連不上系統」, the start command, 「再試一次」 |
+| Local AI off | R2 |
+| Reload during a run | R1 |
+| System restarted during a run | R1: after 90 seconds 「上次的排版沒有做完」 |
+| Browser's back button | Goes to the page before; a station without its data leads to the station it needs |
+| A page breaks | 「這一頁出了問題」, 「再試一次」, 「回到起點」; the top bar stays |
 
-  - When line 2 is there, add: 「不想等的話，按「停下來」，就用這個結果。」 (needs P1-10)
-  - Show the stopped, failed and error notices **above** the list, not below it.
-  - `aria-live="polite"` is on the whole section, so the seconds are inside it. A screen reader may read them out every 5 s (from the code, not tested). Move `aria-live` to lines 1 and 2 only.
+## 唸給我聽
 
-### P1-12. No way back from the workbench
+Checked through the browser's speech interface, **not by ear**.
 
-- **Where:** `Shell.tsx` `AdvancedBar`. Page checked 16:06 by opening a run there directly; the 「我自己來」 hand-over was read in code.
-- **What happens:** 「我自己來」 sends the reader to Agent 工作台. Nothing there mentions station 3. To finish, they must find 從這裡開始, then 繼續, then 「我做完了」.
-- **Shot:** `49-workbench-no-way-back.jpg`.
-- **Fix:** in `AdvancedBar`, when `page === 'workbench' && journey.mode === 'manual' && journey.episodeId`, show at the far right:
+- Voice: Microsoft Hanhan, zh-TW, at 0.9 speed. It reads the station name, 要做什麼, 要看什麼, 東西在哪, and on station 4 the results. The order is right on all six stations.
+- Pressing again stops it. Leaving the station stops it. Both were tested with a stand-in for the speech engine, because the built-in browser plays no sound.
+- No Chinese voice: 「這台電腦沒有中文語音。」 and where to add one in Windows.
 
-```tsx
-<Btn tone="primary" size="sm" icon="left" href={stationHref(3)}>做完了，回第 3 站</Btn>
-```
+## Still open (all P2)
 
-- Station 3 also says 「請在工作台按 solve_full（求解）」. Say what to look for: 「在工作台右邊的「操作」，選 solve_full，再執行。」 Check the words against the real button.
-
-### P1-13. When the API is down, the page blames the wrong thing
-
-- **Where:** `Status.tsx`, `kit.tsx` `NotReady`, `format.ts` `plainError`. Checked 15:59 with API calls blocked in the browser.
-- **What happens:**
-  - 系統狀態 says 「還沒準備好。這個功能正在建置中」 three times, and 「還沒準備好」 again for the health check. The real cause is that the API is off. The reader waits for nothing.
-  - The advice is 「執行 uvicorn（port 8000）」. Most readers cannot act on that. `scripts/start.ps1` exists.
-- **Shots:** `43-status-offline.jpg`, `44-s3-offline.jpg`.
-- **Fix:**
-  - Use `NotReady` only for `state === 'missing'`. For `offline`, show one notice at the top of the page and hide the other panels.
-  - Use the same words in `plainError` and in the health check:
-    - Title: 「連不上系統。」
-    - Text: 「系統可能沒有打開。打開 PowerShell，到專案資料夾，貼上這一行：」
-    - Copy box: `.\scripts\start.ps1`
-    - Button: 「再試一次」
-
-### P1-14. The flywheel cannot be read on a narrow screen
-
-- **Where:** `Status.tsx` flywheel SVG. Measured 16:09 at 375 px.
-- **What happens:** the drawing shrinks to 31%. Its smallest text is 4.3 px.
-- **Shot:** `66-status-375-tiny-flywheel.jpg`.
-- **Fix:** give the drawing `hidden md:block`. Below `md`, show the same four steps as a numbered list, `t-body`:
-  - 「① 操作者：281 筆」 「② 求解：675 次」 「③ 驗證：201 筆通過」 「④ 學習：知識庫、預測器、微調模型」
-  - Last line: 「然後回到 ①。每做一次，系統就多學一點。」
-
-### P1-15. One error in the code gives an empty page
-
-- **Where:** `App.tsx` / `Shell.tsx`: there is no error boundary. Seen 15:59, when a half-saved edit made station 3 throw.
-- **What happens:** everything disappears, the top bar included. No words, no button.
-- **Shot:** `42-blank-page-on-error.jpg`.
-- **Fix:** wrap the page area (not the top bar) in an error boundary, with `key={key}` so that changing page clears it.
-  - Title: 「這一頁出了問題。」
-  - Text: 「你的進度還在。先按「再試一次」。不行的話，回到起點。」
-  - Buttons: 「再試一次」 (`location.reload()`) and 「回到起點」.
-
-### P1-16. Advanced pages use a thin font
-
-- **Where:** `index.css` `.studio`. Checked 16:07.
-- **What happens:** size and contrast are fixed now. But the Chinese text is drawn with thin strokes, and it does not match the guided pages.
-- **Shots:** before `60-knowledge-thin-font.jpg`, after `59-knowledge-with-read-font.jpg`.
-- **Fix (*tried* on 知識庫 only):** `.studio { font-family: var(--font-read); }`
-
----
-
-## P2, still open
-
-### Layout and behaviour
-
-| # | Where | What is wrong | Fix |
-|---|---|---|---|
-| 1 | Every station | The station number shows up to three times: tour banner, 「第 3 站／共 6 站」, title | Remove the small line above the title. In the banner write only 「照著粉紅色框框做就好。」 |
-| 2 | Every page change | The title gets a blue focus box. It looks like an input field | `.guide h1[tabindex="-1"]:focus { outline: none; }` |
-| 3 | Browser tab | Always 「CellGenerator Studio」 (WCAG 2.4.2) | Set `document.title`: 「第 3 站：開始排版｜排版工作站」 |
-| 4 | Station 1 `#netlist-file` | The invisible file input takes keyboard focus and has no name | Add `tabIndex={-1} aria-hidden="true"`. The visible button does the job |
-| 5 | Inputs, white buttons, choice cards | Border `#d9cfbd` has contrast 1.4–1.5. The text input on station 6 needs 3:1 (WCAG 1.4.11) | Border `#8a7f6c` on these (3.65–3.88). Keep the pale line for panels |
-| 6 | Stations 1 and 5 | The choice cards or files start low on the page. Three boxes take the first screen | #1 frees some space. On station 5 show the folder path only once, in 「在硬碟上的位置」 |
-| 7 | Station 4 picture | The picture has the folder path as its title, cut off on both sides (`63-after-s4-enlarge.jpg`) | Crop the top of the picture, or ask the engine side for a title such as `INV_X1` |
-| 8 | Station 4 table | A passed result gets a yellow ⚠ for 「比紀錄大 15%」. That looks like an error | Use a neutral icon and grey text. Keep ⚠ for failed checks |
-| 9 | Start page | After uploading a file with two cells and choosing none, 「跟著做」 clears the upload without asking. Seen 16:09 | `const started = journey.cells.length > 0` |
-| 10 | 375 px with 特大 + 加寬 | 「下一站」 breaks into two lines (`67-s4-375-xl-wide.jpg`) | `whitespace-nowrap` on `Btn`, and `px-3` below `sm` |
-| 11 | Flywheel at full width | Small text is 15–16 units, about 15 px | `fontSize={18}` for the small lines |
-| 12 | 唸給我聽 | It reads only the three boxes. If the PC has no Chinese voice, nothing explains it | On station 4 add the results to the text. Without a `zh` voice show: 「這台電腦沒有中文語音。」 |
-| 13 | 給 Agent 用 | 4,976 px long, no way to jump. Nine buttons are all named 「複製」 | Four links on top: A2A, MCP, AG-UI, REST. Labels such as 「複製 MCP 設定」. Hide the full card JSON behind 「看整張名片」 |
-| 14 | 給 Agent 用 | Skill texts say everything twice, in Chinese and English | Show only the part before the English sentence |
-| 15 | 給 Agent 用, curl | Single quotes round the JSON probably fail in Windows cmd and old PowerShell (not tested) | Add a PowerShell version, or a line saying 「在 Git Bash 裡執行」 |
-| 16 | Agent 工作台 | 「獨立驗證 未通過」 is about the latest try, but stands beside 「最佳 3,040」, which passed | Two labels: 「最佳結果：通過」 「最新一次：未通過」 |
-| 17 | Agent 工作台 picture | Labels are about 10–11 px | Larger SVG text, or a 「放大看」 button as on station 4 |
-| 18 | 開發區 | Status says `connecting` in English while the red box says it cannot open | 「沙盒：打不開」 |
-
-### Words
-
-| Where | Now | Better |
+| # | Where | What |
 |---|---|---|
-| Station 3 live view | 即時串流（AG-UI 這是什麼？） | Remove it. Keep it on 給 Agent 用 |
-| Station 3 live view | 一般連線（即時串流還沒準備好） | Remove it |
-| Station 3, retried solves | 找到最好的排法，分數 3,040，檢查還沒全過。 | 這次的分數是 3,040，但有檢查沒通過。 |
-| Station 4, 線長 | 比紀錄大 15% | 比紀錄長 15% |
-| Station 4, 通孔 | 比紀錄大／小 | 比紀錄多／少 |
-| Station 4, above the table | (nothing) | 和最佳紀錄幾乎一樣好。 |
-| Station 6, first line after sending | 你的意見已經加進這筆工作紀錄。 | 記下 1 筆成功的例子：INV_X1，分數 1,021。 |
-| Station 6, 「好」 when a check failed | 系統會記住：這樣做是對的。 | 系統會記住你的意見。檢查沒通過，所以不會當成好例子。 |
-| Error, other cases | 請把這段訊息給工程師：(English text) | 請把這段訊息複製給工程師。 + copy button, message in a box |
-| 知識庫 title | 知識庫（顯式大腦） | 知識庫 |
-| 知識庫 subtitle | 規則是法律；playbook 是從成功與失敗中數出來的策略… | 系統學到的建議。每一條都看得到來源。 |
-| 訓練 title | 訓練與評估（隱式大腦與 RL 迴圈） | 訓練與評估 |
-| 實驗區 tabs | 批次實驗（artifact × cells） | 一次跑很多顆 cell |
-| 工作台 | 新的 episode | 新的工作紀錄 |
-| 工作紀錄 title | Episode 資料庫 | 工作紀錄 |
-| 工作紀錄 operator | 地端 agent | 本機 AI (the guided pages already say this) |
+| 1 | Advanced pages | Dense. 實驗區 and 開發區 have text of 15 to 16 px. Placeholders and the operator badges have contrast 5.9 to 6.7 |
+| 2 | Agent 工作台 | Labels in the drawing are about 10 px, and about 5 px at 375 px. Station 4 has 「放大看」 |
+| 3 | Agent 工作台, 給 Agent 用, 系統狀態 | Some texts come from the API: English action and skill descriptions, and 「集」 for 工作紀錄 |
+| 4 | Stations at 1280×720 | The work starts on the first screen, but only its top is visible. 「指給我看」 goes there |
+| 5 | Station 3 | A run that ends without a layout leaves its record 「進行中」 |
+| 6 | Station 6 | 「不好」 stores a run that passed all checks as 「放棄」 in 工作紀錄 |
+| 7 | 工作紀錄 | 「最佳分數」 can be the score of a step without wires (from the API) |
 
----
-
-## Fixed during the review
-
-Re-checked in the browser between 16:01 and 16:10, unless noted.
-
-| # | Finding | Result now |
-|---|---|---|
-| P0-1 | The button to press was off screen on stations 3, 4, 6 (`05`, `21`, `10`) | It sits in the bottom bar and is always visible (`50`, `51`) |
-| P0-2 | 375 px and 200% zoom were unusable (`17`–`20`) | Works on station 3 at both sizes, station 4 and the start of station 1 at 375 px (`52`, `53`, `67`) |
-| P1-1 | 「這是什麼？」 was cut off in the station 4 table (`11`) | Fully readable. Esc closes it and focus returns (`62`) |
-| P1-2 | Keyboard focus was lost after 我看完了 and 送出意見 | Focus goes to 下一站, and to 系統學到了什麼 (`65`) |
-| P1-3 | The bar covered the focused item | `scroll-padding` is in. Read in code; I did not repeat the Tab test |
-| P1-4 | Starting the tour cleared the work without asking | It asks first. One gap is left: P2 #9 |
-| P1-5 | Station 3 and its button had the same name | The button is now 「啟動」 |
-| P1-6 | 全部下載 gave only 3 files | One .zip with 6 files. The .zip writer passed Python's `zipfile` test. Nothing was saved to disk in my test |
-| P1-7 | Advanced pages were small and pale | On the first view of all six pages (and the Playbook tab), active text is at least 4.5:1 and 14.9 px or larger. Only disabled buttons are paler. Other tabs were not measured |
-| P1-8 | Eight identical 「這是什麼？」 labels | The first is written in full, the others are a round 「?」 |
-| P1-9 | A person's 一鍵求解 was recorded as the local AI | `run.ts` now opens the record as `human`. Read in code; I did not run it again |
-
-Also fixed by the builder before I wrote it down: the station 4 caption (one colour = one net), the predictor wording on station 6, and the live view scrolling into sight on start.
-
----
-
-## Accessibility summary (WCAG 2.1 AA, plus 7:1 for body text)
+## Accessibility summary (WCAG 2.1 AA, plus the stricter rules of this project)
 
 | Check | Result |
 |---|---|
-| Body text 18 px or more | Pass on guided pages (19 px; small text 18 px; code 15–17 px). Advanced pages 14.9 px or larger |
-| Line height 1.6–1.8 | Pass: 1.7 normal, 1.95 with 加寬 |
-| Line length | Pass: paragraphs stop at 35em |
-| Italics, justified text | None on guided pages |
-| Body contrast | Pass: 13.0–13.8. Soft text 7.4–7.85 (6.3 on the darker beige) |
-| Other guided text | Pass: all 5.48 or higher |
-| Borders of inputs | **Fail**: 1.4–1.5 (P2 #5) |
-| Keyboard order and focus ring | Pass on station 1: 3 px ring, skip link present. Exception: P2 #4 |
-| Page title | **Fail** (P2 #3) |
-| 200% zoom and 375 px | Pass on the stations. The flywheel **fails** (P1-14) |
-| Reading settings | Pass: kept after reload. 特大 + 加寬 holds at 1440 px |
-| Motion | Pass: 「動畫：關」 stops the flywheel. The rule for `prefers-reduced-motion` is there (read, not run) |
-| Status = icon + colour + word | Pass on guided pages. 工作紀錄 uses a dot + word |
-| Errors say what to do | Pass for a bad file (`45`). **Fail** when the API is down (P1-13) |
-| Every station: 要做什麼 / 要看什麼 / 東西在哪, 完成, 下一站 in one place | Pass |
-| 給 Agent 用: A2A, MCP, AG-UI, REST with copy buttons | Pass |
+| Body text 18 px or more | Pass on guided pages (code and paths 17 px). Advanced pages: open item 1 |
+| Line height 1.6 to 1.8 | Pass: 1.7; 1.95 with 加寬 |
+| Line length, about 35 characters | Pass on guided pages |
+| Contrast 7:1 | Pass on guided pages. Advanced pages at least 4.5:1 for active text |
+| Italics | None on guided pages; removed from the step list |
+| Keyboard | Pass on the parts tested: stations 4 to 6 and the 工作紀錄 rows. Focus is a clear blue ring and moves to 「下一站」 |
+| 200% zoom, 375 px, 特大 + 加寬 | Pass: no sideways scrolling on guided pages |
+| Motion | 「動畫：關」 and `prefers-reduced-motion` stop the flywheel and the glide (read in code) |
+| Status = icon + colour + word | Pass on guided pages |
+| Errors say what to do next | Pass for every case in the table above |
+| 要做什麼 / 要看什麼 / 東西在哪, 「完成」, 「下一站」 in one place | Pass on all six stations |
 
-## What works well (please keep)
+## Design and words
 
-- The same frame on all six stations. The three boxes answer the three questions a new reader has.
-- 「完成！」 with a reason, and 「下一站」 always in the same corner.
-- Two-cell upload on station 1: the page moves to 「讀到了什麼」, frames it, and asks 「要排哪一個？」 (`68`).
-- 「客戶設計（不外流）」 is ticked from the start. That is the safe choice.
-- The bad-file message says what is missing and what to do. The earlier choice is kept.
-- 「這次沒有找到排法。不是你做錯了。」 Kind, and followed by one clear next step. (Read in code.)
-- 「現在 0 條通過。這是正常的。」 explains a number that would otherwise look like a fault.
-- Warm paper, big type, calm motion with a pause button.
+- **First look:** one coloured button and one marked card. It is clear where to start.
+- **Order of reading:** title, three boxes, work, bottom bar. The same on every station.
+- **One main action:** the coloured button is the action until the station is done, then 「下一站」 takes the colour.
+- **Words:** short sentences, one idea each. Errors follow the same pattern: what happened, then what to do.
+- **Biggest chance left:** the advanced pages. In a demo, stay on the six stations, 系統狀態 and 給 Agent 用.
+
+## Result of the first review
+
+| Finding | Today |
+|---|---|
+| P0-1, P0-2, P1-1 to P1-8 | Fixed |
+| P1-9 one-click run recorded as the AI's | Fixed: stored as done by a person |
+| P1-10 「停下來」 threw away a good result | Fixed, seen in a real run |
+| P1-11 news below the screen | Fixed; also after leaving and coming back |
+| P1-12 no way back from the workbench | Fixed: 「回到第 3 站」, then 「我做完了」 |
+| P1-13 wrong message when the system is off | Fixed; the gaps found today are R2 and R3 |
+| P1-14 flywheel on a narrow screen | Fixed: a list |
+| P1-15 one error emptied the page | Fixed |
+| P1-16 thin font on advanced pages | Fixed |
+| P2 1 to 6, 8 to 13, 15, 16, 18 | Fixed |
+| P2 7 folder path across the layout picture | Fixed in the engine: the title is the cell name |
+| P2 14 skill texts in two languages | Open (item 3) |
+| P2 17 small labels in the workbench drawing | Open (item 2) |
 
 ## Not checked
 
-- **Hearing 唸給我聽.** The text, the zh-TW voice and the speed are right. The built-in browser ends speech at once, so I heard nothing. Please press it once in Edge or Chrome.
-- **A real screen reader** (NVDA, Narrator).
-- **A real download to disk.**
-- **An AI run that ends by itself.** I stopped mine at 202 s.
-- **The full 「我自己來」 path,** from the button to 「我做完了」.
-- **「這次沒有找到排法」 on screen.** No run failed that way.
-- **開發區 with a working sandbox.** opencode is not installed on this PC.
-- **All stations again at 375 px and 200% zoom** after the fixes.
-- **People.** No reader with dyslexia has tried it. One short test with one person would show more than another review.
+- Hearing 「唸給我聽」.
+- A real screen reader (NVDA, Narrator).
+- A real download to disk. The .zip was read in the browser: six files, report included.
+- Dragging a real file with the mouse. The drop was simulated; the button was used with a real file.
+- 開發區 with a working sandbox. opencode is not installed on this computer.
+- People. No reader with dyslexia has tried it. One short test with one person would show more than another review.

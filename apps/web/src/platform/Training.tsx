@@ -14,7 +14,7 @@ export function Training() {
     <div className="h-full min-h-0 overflow-auto p-3 scroll-thin">
       <div className="mb-3">
         <h1 className="font-serif text-2xl font-medium text-ink-100">訓練與評估</h1>
-        <p className="text-[13px] text-ink-400">操作產生資料，資料更新兩個大腦，大腦讓下一次決策更好。下面三層由左到右，越右邊越需要資料與算力。</p>
+        <p className="text-[13px] text-ink-400">每次操作都留下資料。資料拿來更新預測器和模型，目標是下一次做得更好。下面三塊，越右邊越需要資料與算力。</p>
       </div>
       {/* The answer first: is the local model becoming an expert? */}
       <div className="mb-3"><Evaluation /></div>
@@ -56,6 +56,21 @@ function LoopLayer({ title, text, state }: { title: string; text: string; state:
   )
 }
 
+/**
+ * How the version in use did on episodes nobody trained on. Its own `metrics` are not that:
+ * versions from before the shared exam graded themselves on data they had seen.
+ */
+function examScore(versions: any[], activeNo: unknown): number | null {
+  for (const v of versions) {   // newest first
+    const ev = v.eval ?? {}
+    if (ev.active_version === activeNo && /held-out/.test(ev.compared_on ?? '') && !/recorded|may have trained/.test(ev.compared_on)) {
+      return ev.active?.pairwise_rank_acc ?? null
+    }
+    if (v.version === activeNo) return v.metrics?.holdout_samples ? v.metrics.pairwise_rank_acc ?? null : null
+  }
+  return null
+}
+
 function Predictor() {
   const qc = useQueryClient()
   const info = useQuery({ queryKey: ['predictor'], queryFn: api.predictor })
@@ -67,6 +82,7 @@ function Predictor() {
     ?? versions.find((v) => v.version === activeNo)
   const STATUS: Record<string, string> = { active: '使用中', candidate: '候選', rejected: '沒過門檻', retired: '已退役', promoted: '使用中' }
   const t = train.data as { version?: number; status?: string; reason?: string; trained?: boolean; note?: string; samples?: number } | undefined
+  const exam = examScore(versions, activeNo)
   const trainLine = !t ? null
     : t.status === 'rejected' ? `候選 v${t.version} 沒有通過門檻，沒有啟用：${t.reason ?? ''}`
     : t.status === 'active' || t.status === 'promoted' ? `新版本 v${t.version} 通過門檻，已啟用。${t.reason ?? ''}`
@@ -80,8 +96,13 @@ function Predictor() {
       <div className="grid grid-cols-3 gap-3">
         <Stat label="使用中的版本" value={activeNo != null && typeof activeNo !== 'object' ? `v${activeNo}` : '—'} />
         <Stat label="樣本" value={fmt(active?.samples)} />
-        <Stat label="排序正確率" value={fmt(active?.metrics?.pairwise_rank_acc)} sub={`MAE ${fmt(active?.metrics?.rel_mae, 4)}`} />
+        <Stat label="考試猜對" value={exam == null ? '還沒考' : `${fmt(exam * 100, 0)}%`} sub="丟銅板是 50%" />
       </div>
+      <p className="text-ink-300">
+        {exam == null ? '使用中的版本，還沒有考過沒看過的題目。所以現在不知道它準不準。'
+          : exam < 0.5 ? '這個分數比丟銅板還差。它現在還猜不準，AI 只能拿來參考。'
+          : '考的是它沒看過的題目：兩個做法，哪個比較好。'}
+      </p>
       {versions.length > 0 && (
         <p className="text-ink-400">
           最近的版本：{versions.slice(0, 4).map((v) => `v${v.version} ${STATUS[v.status] ?? v.status ?? ''}`).join('、')}

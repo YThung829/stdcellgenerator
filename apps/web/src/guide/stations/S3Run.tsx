@@ -4,8 +4,8 @@ import { api } from '../../platform/api'
 import { Icon } from '../icons'
 import { Btn, ChoiceCard, ErrorBox, H2, Notice, Panel } from '../kit'
 import { href, stationHref } from '../route'
-import { startRun, stopRun, useRun, type Line, type RunState } from '../run'
-import { bringIntoView, fmtNum } from '../format'
+import { startRun, statusWord, stopRun, useRun, type Line, type RunState } from '../run'
+import { bringIntoView, fmtNum, isNoAi } from '../format'
 import { StationFrame } from '../StationFrame'
 import { noLayout, useStore, type Mode } from '../journey'
 import { processName } from '../process'
@@ -85,9 +85,56 @@ export function S3Run() {
     return () => clearInterval(t)
   }, [running, run.startedAt])
 
-  const begin = () => {
-    if (!journey.cell || !journey.preset || mode === 'manual') return
-    update({ mode, episodeId: null, runFinished: false, outcome: null, bestObjective: null, files: [], predictorVersion: null, shownEntries: [], seen4: false, got5: false, feedback: null })
+  // Coming back to a run that is still going: the news is below the fold, so go there.
+  useEffect(() => {
+    if (!running) return
+    const t = setTimeout(() => { const el = document.getElementById('live-view'); if (el) bringIntoView(el) }, 300)
+    return () => clearTimeout(t)
+    // Only when the station opens; a run started here scrolls by itself.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // The page was reloaded in the middle of a run. The live view is gone, but the system
+  // closes that record by itself, with the best layout it had: wait for it and use it.
+  const [cutOff, setCutOff] = useState(false)
+  const lost = run.phase === 'idle' && !!journey.episodeId && !journey.runFinished && (journey.mode === 'solve' || journey.mode === 'agent')
+  const lostEp = useQuery({
+    queryKey: ['episode', journey.episodeId, 'lost'],
+    queryFn: () => api.episode(journey.episodeId!),
+    enabled: lost,
+    refetchInterval: 2000,
+  })
+  useEffect(() => {
+    const e = lostEp.data
+    if (!lost || !e || e.id !== journey.episodeId) return
+    const best = e.state?.best_result
+    // A one-click record may stay open on purpose (station 6 closes it): done once it has a result.
+    if (e.status === 'open' && !(journey.mode === 'solve' && best && !e.progress)) return
+    if (best) {
+      const pass = best.verifier?.pass === true
+      update({ runFinished: true, outcome: pass ? 'success' : 'unverified', bestObjective: best.objective ?? null })
+    } else {
+      update({ episodeId: null })
+      setCutOff(true)
+    }
+  }, [lost, lostEp.data, journey.episodeId, journey.mode, update])
+  // The system itself was restarted: nobody will ever close that record. Stop waiting.
+  useEffect(() => {
+    if (!lost) return
+    const t = setTimeout(() => { update({ episodeId: null }); setCutOff(true) }, 90_000)
+    return () => clearTimeout(t)
+  }, [lost, update])
+
+  // Say that the local AI is off before the button is pressed, not after.
+  const ping = useQuery({ queryKey: ['ping'], queryFn: api.ping, enabled: mode === 'agent' && !running, refetchInterval: 15000, retry: false })
+  const aiOff = mode === 'agent' && !running && ping.data?.reachable === false
+
+  const begin = (as?: Mode) => {
+    const how = as ?? mode
+    if (!journey.cell || !journey.preset || how === 'manual') return
+    setMode(how)
+    setCutOff(false)
+    update({ mode: how, episodeId: null, runFinished: false, outcome: null, bestObjective: null, files: [], predictorVersion: null, shownEntries: [], seen4: false, got5: false, feedback: null })
     // Bring the live view into sight: it starts below the fold.
     setTimeout(() => {
       const el = document.getElementById('live-view')
@@ -96,7 +143,7 @@ export function S3Run() {
       bringIntoView(el)
     }, 150)
     startRun({
-      mode, cell: journey.cell, preset: journey.preset, netlistId: journey.netlistId, confidential: journey.confidential,
+      mode: how, cell: journey.cell, preset: journey.preset, netlistId: journey.netlistId, confidential: journey.confidential,
       timeLimit: TIME_LIMIT, presetLabel: processName(journey.preset),
       onEpisode: (id) => update({ episodeId: id }),
       onFinish: (r) => update({
@@ -130,22 +177,26 @@ export function S3Run() {
   const toWorkbench = href({ page: 'workbench', ep: journey.episodeId })
 
   const failed = noLayout(journey) && !running
+  // The solver itself broke, which says nothing about how hard the cell is.
+  const broke = failed && run.lines.some((l) => l.state === 'bad' && l.detail?.startsWith(statusWord('ERROR')))
   const doneText = journey.runFinished
     ? journey.outcome === 'success' ? '排好了，而且通過檢查。' : '排完了，但有檢查沒通過。到下一站看原因。'
     : undefined
 
   return (
     <StationFrame n={3} needs={[1, 2]}
-      todo={mode === 'manual' ? '到工作台自己排。排好後回來，按「我做完了」。' : '選一種做法，再按「啟動」。'}
-      look="看「現在在做什麼」。每一步都會用白話寫出來。"
+      todo={running || lost ? '現在不用按什麼。等它排好就可以。'
+        : journey.runFinished && !failed ? '排好了。按「下一站」去看結果。'
+        : mode === 'manual' ? '到工作台自己排。排好後回來，按「我做完了」。' : '選一種做法，再按「啟動」。'}
+      look={mode === 'manual' ? '在工作台看版面圖。有結果後，這一站會告訴你。' : '看「現在在做什麼」。每一步都會用白話寫出來。'}
       where="結果會存成一筆工作紀錄。下一站可以看，第 5 站可以下載。"
-      lookTarget="live-view"
+      lookTarget={mode !== 'manual' ? 'live-view' : manualOpen ? 'manual-record' : undefined}
       doneText={doneText}
-      hint={failed ? '這次沒有找到排法。看上面的建議。' : run.stopping && running ? '正在停下來，請等幾秒。' : running ? '正在排版，請稍等。'
+      hint={failed ? '這次沒有找到排法。看上面的建議。' : run.stopping && running ? '正在停下來，請等幾秒。' : running ? '正在排版，請稍等。' : lost ? '正在收尾，請等一下。'
         : manualOpen ? (manualBest ? '工作台有結果了。按「我做完了」。' : '工作台還沒有結果。回去按「執行並求解」。')
         : mode === 'manual' ? '按「打開工作台」。' : '選一種做法，再按「啟動」。'}
       action={running ? <Btn key="stop" icon="stop" size="lg" tone="danger" onClick={stopRun} disabled={run.stopping}>{run.stopping ? '正在停…' : '停下來'}</Btn>
-        : failed ? <Btn key="again" icon="refresh" onClick={begin}>再試一次</Btn>
+        : failed || lost ? <Btn key="again" icon="refresh" onClick={() => begin()}>{lost ? '不等了，重新排' : '再試一次'}</Btn>
         : manualOpen && manualBest ? (
           <Btn key="manual-done" tone="primary" size="lg" icon="check"
             onClick={() => update({ runFinished: true, bestObjective: manualBest.objective, outcome: manualBest.verifier?.pass ? 'success' : 'unverified' })}>我做完了</Btn>
@@ -154,7 +205,7 @@ export function S3Run() {
           <Btn key="manual" tone="primary" size="lg" icon="hand" onClick={() => manual.mutate()} disabled={manual.isPending}>
             {manual.isPending ? '正在打開…' : '打開工作台'}
           </Btn>
-        ) : <Btn key="go" tone="primary" size="lg" icon="play" onClick={begin}>啟動</Btn>}>
+        ) : <Btn key="go" tone="primary" size="lg" icon="play" onClick={() => begin()}>啟動</Btn>}>
 
       <p className="t-lead">要排的是 <b>{journey.cell}</b>，製程是 <b>{processName(journey.preset)}</b>。</p>
 
@@ -172,21 +223,27 @@ export function S3Run() {
           <p>不會傳到雲端。</p>
         </Notice>
       )}
+      {aiOff && run.phase !== 'error' && (
+        <Notice tone="warn" title="本機 AI 現在沒有開。" action={<Btn icon="bolt" onClick={() => setMode('solve')}>改用「一鍵求解」</Btn>}>
+          <p>先打開 Ollama，再按「啟動」。</p>
+          <p>「一鍵求解」不用 AI，現在就能用。</p>
+        </Notice>
+      )}
 
       {/* The one button of this station lives in the bottom bar; once done, a quieter one here runs it again. */}
       {journey.runFinished && !failed && !running && !manualOpen && (
         <div className="flex flex-wrap items-center gap-4">
           {mode === 'manual'
             ? <Btn icon="hand" onClick={() => manual.mutate()} disabled={manual.isPending}>打開工作台</Btn>
-            : mode === journey.mode ? <Btn icon="refresh" onClick={begin}>再排一次</Btn>
-            : <Btn icon="play" onClick={begin}>啟動</Btn>}
+            : mode === journey.mode ? <Btn icon="refresh" onClick={() => begin()}>再排一次</Btn>
+            : <Btn icon="play" onClick={() => begin()}>啟動</Btn>}
           <p className="t-body text-soft">已經有結果了。再排一次，會換成新的結果。</p>
         </div>
       )}
       <ErrorBox error={manual.error} onRetry={() => manual.mutate()} />
 
       {manualOpen && (
-        <Panel>
+        <section id="manual-record"><Panel>
           <H2 icon="hand">你在工作台的紀錄</H2>
           <p className="mt-2 t-body">紀錄編號：<code>{journey.episodeId}</code></p>
           <div className="mt-4 g-stack">
@@ -195,20 +252,45 @@ export function S3Run() {
               : <p className="t-body">在工作台右邊，按<b>「執行並求解」</b>。有結果後，回到這裡。</p>}
             {(manualBest || journey.runFinished) && <div><Btn icon="hand" href={toWorkbench}>回到工作台</Btn></div>}
           </div>
-        </Panel>
+        </Panel></section>
       )}
 
       {mode !== 'manual' && (
         <section id="live-view" tabIndex={-1} className="rounded-3xl border-2 border-info/40 bg-card p-6">
           <H2 icon="eye">現在在做什麼</H2>
-          {run.phase === 'idle' && !journey.runFinished && (
+          {lost && (
+            <div className="mt-4">
+              {lostEp.error
+                ? <ErrorBox error={lostEp.error} onRetry={() => lostEp.refetch()} />
+                : <Notice tone="wait" title="這一頁剛剛重新打開了。">
+                    <p>系統正在把上次的排版收尾。做好的結果不會不見。</p>
+                    <p>最多等一分半。好了這裡會告訴你。</p>
+                  </Notice>}
+            </div>
+          )}
+          {cutOff && run.phase === 'idle' && !lost && !journey.runFinished && (
+            <div className="mt-4">
+              <Notice tone="warn" title="上次的排版沒有做完。">
+                <p>這一頁中途重新打開了，那時還沒有結果。請再按一次「啟動」。</p>
+              </Notice>
+            </div>
+          )}
+          {run.phase === 'idle' && !journey.runFinished && !lost && !cutOff && (
             <p className="mt-3 t-body text-soft">還沒開始。按最下面的「啟動」。</p>
           )}
           {run.phase === 'idle' && journey.runFinished && !failed && (
             <p className="mt-3 t-body">上一次已經排好了。可以到下一站看結果，或按「再排一次」。</p>
           )}
           {running && <News run={run} elapsed={elapsed} />}
-          {failed && (
+          {broke && (
+            <div className="mt-4">
+              <Notice tone="warn" title="求解器出錯了，沒有排完。" action={<Btn tone="primary" icon="upload" href={stationHref(1)}>回第 1 站，換電路</Btn>}>
+                <p>可能是電路檔的寫法，系統讀不懂。</p>
+                <p>先用範例電路試一次。範例可以，就是檔案要改。</p>
+              </Notice>
+            </div>
+          )}
+          {failed && !broke && (
             <div className="mt-4">
               <Notice tone="warn" title="這次沒有找到排法。不是你做錯了。" action={journey.preset !== 'FinFET_4T_SH'
                 ? <Btn tone="primary" icon="layers" href={stationHref(2)}>回第 2 站，換製程</Btn>
@@ -233,7 +315,10 @@ export function S3Run() {
             </div>
           )}
           {run.phase === 'error' && (
-            <div className="mt-4"><ErrorBox error={new Error(run.error ?? '')} onRetry={begin} /></div>
+            <div className="mt-4">
+              <ErrorBox error={new Error(run.error ?? '')} onRetry={() => begin()}
+                extra={run.mode === 'agent' && isNoAi(new Error(run.error ?? '')) && <Btn icon="bolt" onClick={() => begin('solve')}>改用「一鍵求解」</Btn>} />
+            </div>
           )}
           {running && run.aiText && (
             <blockquote className="mt-4 rounded-2xl border-l-[6px] border-info bg-info-tint p-4 t-body">

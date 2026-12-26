@@ -48,7 +48,7 @@ function report(ep: Episode, best: Best, runDir: string | null, files: FileInfo[
 h1{font-size:34px}h2{font-size:26px;margin-top:36px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:2px solid #ebe3d4;vertical-align:top}th{white-space:nowrap}img{max-width:100%;background:#fff;border:2px solid #d9cfbd;border-radius:16px}td{word-break:break-all}</style>
 <h1>排版報告：${esc(c.cell)}</h1>
 <table>${row('製程', `${processName(c.preset)}（${c.preset}）`)}${row('電路來源', c.netlist_id ? `上傳的電路檔 ${c.netlist_id}` : '內建元件庫')}${row('工作紀錄', ep.id)}${row('客戶設計', ep.confidential ? '是（不外流）' : '否')}${row('產生時間', new Date().toLocaleString('zh-TW'))}</table>
-<h2>三個檢查</h2><table>${threeChecks(best).map((k) => row(name[k.key], `${word[k.verdict]}。${k.why}`)).join('')}</table>
+<h2>三個檢查</h2><table>${threeChecks(best).map((k) => row(name[k.key], `${word[k.verdict]}。${k.why}`)).join('')}${best.verifier?.checks?.drc?.pass == null ? row('DRC（工廠規則）', '－ 沒有檢查。系統還沒接上這個檢查。送工廠前，要另外做。') : ''}</table>
 <h2>數字（越小越好）</h2><table>${row('面積（cell 寬度）', fmtNum(num(m, 'cell_width')))}${row('線長', fmtNum(num(m, 'wirelength')))}${row('通孔', fmtNum(num(m, 'via_count')))}${row('分數', fmtNum(best.objective))}${row('求解時間', `${fmtNum(num(m, 'solve_seconds'), 1)} 秒`)}</table>
 ${picture ? `<h2>版面圖</h2><img alt="${esc(c.cell)} 的版面圖" src="${picture}">` : ''}
 <h2>檔案位置</h2><table>${row('資料夾', runDir ?? '（沒有）')}${files.map((f) => row(KINDS[f.kind]?.name ?? f.kind, f.path ?? abs(f.url))).join('')}</table></html>`
@@ -142,7 +142,7 @@ export function S5Files() {
               {journey.got5 && <Btn icon="download" onClick={dlAll} disabled={!!busy}>{busy === 'all' ? '下載中…' : '全部下載'}</Btn>}
               <p className="t-body text-soft">「全部下載」會給你一個 .zip 壓縮檔，裡面有 {zipped.length + 1} 個檔案。</p>
             </div>
-            <ErrorBox error={error} />
+            <ErrorBox error={error} onRetry={dlAll} retryLabel="再下載一次" retryIcon="download" />
 
             <section id="file-list" className="rounded-3xl border-2 border-line bg-card p-5">
               <H2 icon="file">檔案清單</H2>

@@ -1,5 +1,6 @@
 import type { EventRow } from './api'
-import { Delta, OperatorBadge, StatusDot, fmt } from './ui'
+import { openRow } from './keys'
+import { Delta, OperatorBadge, StatusDot, StepVerdict, fmt } from './ui'
 
 function shortParams(p: Record<string, unknown>): string {
   const entries = Object.entries(p).filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length))
@@ -25,8 +26,8 @@ export function Timeline({ events, selected, onSelect, onOverride }: {
         const isSel = selected === e.id
         return (
           <li key={e.id}
-            className={`group px-3 py-2 text-[13px] ${solved ? 'cursor-pointer hover:bg-ink-850' : ''} ${isSel ? 'bg-ink-850 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}
-            onClick={() => solved && onSelect?.(e)}>
+            className={`group px-3 py-2 text-[13px] ${solved && onSelect ? 'cursor-pointer hover:bg-ink-850' : ''} ${isSel ? 'bg-ink-850 shadow-[inset_2px_0_0_var(--color-accent)]' : ''}`}
+            {...(solved && onSelect ? openRow(() => onSelect(e)) : {})}>
             <div className="flex items-center gap-2">
               <span className="w-5 shrink-0 text-right text-xs text-ink-500">{e.seq}</span>
               <OperatorBadge op={e.operator} />
@@ -38,19 +39,19 @@ export function Timeline({ events, selected, onSelect, onOverride }: {
                 <span className="ml-auto flex shrink-0 items-center gap-1.5">
                   <StatusDot status={r!.status} />
                   <span className="text-ink-200">{fmt(r!.objective)}</span>
-                  {'objective' in (r!.delta ?? {}) && <Delta value={r!.delta.objective} />}
+                  {typeof r!.delta?.objective === 'number' && !r!.delta.unrouted && <Delta value={r!.delta.objective} />}
                 </span>
               )}
             </div>
             {(shortParams(e.params) || e.note) && (
               <div className="mt-0.5 pl-7 text-xs text-ink-400">
                 {shortParams(e.params) && <span className="font-mono">{shortParams(e.params)}</span>}
-                {e.note && <span className="block truncate italic text-ink-500" title={e.note}>{e.note}</span>}
+                {e.note && <span className="block truncate text-ink-500" title={e.note}>{e.note}</span>}
               </div>
             )}
             {solved && r!.verifier && (
               <div className="mt-0.5 flex items-center gap-3 pl-7 text-xs text-ink-500">
-                <span>驗證 {r!.verifier.pass ? <span className="text-diff">通過</span> : <span className="text-poly">未通過</span>}</span>
+                <StepVerdict r={r!} />
                 {typeof r!.metrics?.via_count === 'number' && <span>via {r!.metrics.via_count as number}</span>}
                 {typeof r!.walltime === 'number' && <span>{fmt(r!.walltime, 1)} s</span>}
                 {r!.delta?.feasibility_lost && <span className="text-poly">失去可行性</span>}

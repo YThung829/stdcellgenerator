@@ -113,6 +113,8 @@ function summarize(content: unknown): { text: string; good: boolean | null } {
   const r = (o.result ?? o) as Record<string, any>
   if (r.status) {
     const ok = ['OPTIMAL', 'FEASIBLE'].includes(String(r.status).toUpperCase())
+    // A placement without wires is the first half of the work, not a failure.
+    if (ok && r.delta?.unrouted) return { text: '先排好了位置，還沒接線。', good: true }
     // Not 「找到最好的排法」 when a check failed: that reads as good news.
     if (ok && (r.verifier?.pass ?? r.verifier_pass) === false && typeof r.objective === 'number') {
       return { text: `這次的分數是 ${Math.round(r.objective).toLocaleString()}，但有檢查沒通過。`, good: true }
@@ -163,7 +165,8 @@ export async function startRun(inp: StartInput) {
   } catch (e) {
     if (!live()) return
     if ((e as Error).name === 'AbortError') { await settleStopped(inp, live); return }
-    if (e instanceof StreamMissing) {
+    // The system is off: say so at once, no detour through the older calls.
+    if (e instanceof StreamMissing && e.message !== 'offline') {
       set({ via: 'rest' })
       try {
         if (inp.mode === 'solve') await restSolve(inp)

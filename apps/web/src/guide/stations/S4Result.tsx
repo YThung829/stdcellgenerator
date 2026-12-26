@@ -41,17 +41,21 @@ export function S4Result() {
   const checks = threeChecks(best)
   const allPass = checks.every((c) => c.verdict === 'pass')
   const relaxed = (best?.verifier?.checks?.rules_intact as { relaxed?: string[] } | undefined)?.relaxed
+  const clean = allPass && !relaxed?.length
+  // The factory's own rules: not connected yet, and the reader must know that before trusting the layout.
+  const drc = best?.verifier?.checks?.drc?.pass
   const m = best?.metrics as Record<string, unknown> | undefined
   const rm = record.best?.metrics as Record<string, unknown> | undefined
   const recObj = record.best?.objective ?? (record.rival?.best_objective as number | null | undefined) ?? null
   // A tie is a tie: only a strictly lower score (or the first run ever) is a new record.
-  const recordWord = best?.objective == null || record.loading ? null
+  // And only a result that passed every check can hold one.
+  const recordWord = best?.objective == null || record.loading || !clean ? null
     : recObj == null ? '第一筆紀錄' : best.objective < recObj ? '新的最佳紀錄' : best.objective === recObj ? '追平最佳紀錄' : null
 
   const gap = best?.objective != null && recObj ? (best.objective - recObj) / Math.abs(recObj) : null
   const verdictLine = gap == null || record.loading ? null
-    : gap < 0 ? '比最佳紀錄還要好。' : gap === 0 ? '和最佳紀錄一樣好。' : gap < 0.01 ? '和最佳紀錄幾乎一樣好。'
-    : `分數比最佳紀錄高 ${Math.round(gap * 100)}%。${allPass ? '還是可以用。' : ''}`
+    : gap < 0 ? (clean ? '比最佳紀錄還要好。' : null) : gap === 0 ? '和最佳紀錄一樣好。' : gap < 0.01 ? '和最佳紀錄幾乎一樣好。'
+    : `分數比最佳紀錄高 ${Math.round(gap * 100)}%。${allPass ? '檢查還是通過的。' : ''}`
 
   const rows: { term: string; label: string; mine: number | null; rec: number | null; unit?: string }[] = [
     { term: 'area', label: '面積（cell 寬度）', mine: num(m, 'cell_width'), rec: num(rm, 'cell_width') },
@@ -63,13 +67,13 @@ export function S4Result() {
   return (
     <StationFrame n={4} needs={[3]}
       todo="看版面圖和三個檢查。看完按「我看完了」。"
-      look="三個檢查都是綠色的勾，就是好的排版。面積和線長越小越好。"
+      look="三個檢查都是綠色的勾，就是通過。面積和線長越小越好。"
       where="版面圖和數字都存在這次的工作紀錄裡。下一站可以下載。"
       lookTarget="checks"
       hint="看完後，按「我看完了」。"
-      speak={best ? `結果：${checks.map((c) => `${CHECK_NAME[c.key][1]}，${c.why}`).join('')}${verdictLine ?? ''}` : ''}
+      speak={best ? `結果：${checks.map((c) => `${CHECK_NAME[c.key][1]}，${c.why}`).join('')}${verdictLine ?? ''}${drc == null ? '還沒有做工廠規則檢查，送工廠前要另外做。' : ''}` : ''}
       action={best && <Btn tone="primary" size="lg" icon="check" onClick={() => update({ seen4: true })}>我看完了</Btn>}
-      doneText={allPass ? '三個檢查都通過了。' : '你看過結果了。'}>
+      doneText={clean ? '三個檢查都通過了。' : '你看過結果了。'}>
 
       {ep.isLoading ? <Waiting>正在讀取結果…</Waiting>
         : ep.error ? <ErrorBox error={ep.error} onRetry={() => ep.refetch()} />
@@ -110,14 +114,24 @@ export function S4Result() {
                     </li>
                   ))}
                 </ul>
+                <p className={`mt-2 rounded-xl p-3 t-body ${drc === false ? 'bg-bad-tint' : 'bg-line-soft'}`}>
+                  <b><Term k="drc">DRC（工廠規則）</Term>：{drc == null ? '還沒有檢查。' : drc ? '通過。' : '沒通過。'}</b>
+                  {drc == null && '系統還沒接上這個檢查。送工廠前，要另外做。'}
+                </p>
                 {relaxed?.length ? (
                   <p className="mt-2 rounded-xl bg-warn-tint p-3 t-body"><b>注意：</b>有規則被暫時放寬了（{relaxed.join('、')}）。這個結果不算正式通過。</p>
                 ) : null}
               </section>
             </div>
 
-            {allPass
-              ? <Notice tone="ok" title="三個檢查都通過了。"><p>這是一個可以用的排版。</p></Notice>
+            {clean
+              ? <Notice tone="ok" title="三個檢查都通過了。">
+                  <p>線沒有斷，接法也和電路檔一樣。</p>
+                  {drc == null && <p>送工廠前，還要另外做 DRC 檢查。</p>}
+                </Notice>
+              : allPass ? <Notice tone="warn" title="檢查過了，但有規則被放寬。" action={<Btn icon="left" href={stationHref(3)}>回第 3 站再試一次</Btn>}>
+                  <p>這個結果不算正式通過。可以再排一次，或先看看就好。</p>
+                </Notice>
               : <Notice tone="warn" title="還有檢查沒通過。" action={<Btn icon="left" href={stationHref(3)}>回第 3 站再試一次</Btn>}>
                   <p>可以回第 3 站，改用「AI 幫我做」。也可以先繼續，拿檔案看看。</p>
                 </Notice>}

@@ -29,7 +29,7 @@ export function Stepper({ current }: { current: number }) {
                 </span>
                 <span className={`hidden t-small leading-tight sm:block ${here ? 'font-bold text-text' : 'text-soft'}`}>{s.name}</span>
                 <span className="hidden t-small leading-tight text-soft sm:block">
-                  {here ? <span className="font-bold text-brand">你在這裡</span> : done ? <span className="text-ok">完成</span> : ' '}
+                  {here ? <span className="font-bold text-brand-dark">你在這裡</span> : done ? <span className="text-ok">完成</span> : ' '}
                 </span>
               </a>
               {i < STATIONS.length - 1 && <span aria-hidden className={`mt-7 hidden h-[3px] w-6 shrink-0 rounded sm:block lg:w-10 ${stationDone(journey, s.n) ? 'bg-ok/60' : 'bg-line'}`} />}
@@ -43,7 +43,7 @@ export function Stepper({ current }: { current: number }) {
 
 function Box({ icon, title, tint, children, action }: { icon: IconName; title: string; tint: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className={`flex flex-col gap-2 rounded-3xl border-2 px-5 py-4 ${tint}`}>
+    <section className={`station-box flex flex-col gap-2 rounded-3xl border-2 px-5 py-4 ${tint}`}>
       <h2 className="flex items-center gap-2.5 t-body font-bold">
         <span className="rounded-full bg-card p-1.5 shadow-sm"><Icon name={icon} size={22} /></span>{title}
       </h2>
@@ -102,12 +102,12 @@ export function StationFrame({ n, todo, look, where, whereExtra, lookTarget, nee
         )}
         <Stepper current={n} />
 
-        <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
-          <h1 className="t-h1 font-bold text-text">第 {n} 站：{meta.name}<span className="ml-3 inline-block whitespace-nowrap t-body font-bold text-brand">共 6 站</span></h1>
+        <header className="station-top mt-4 flex flex-wrap items-end justify-between gap-4">
+          <h1 className="t-h1 font-bold text-text">第 {n} 站：{meta.name}<span className="ml-3 inline-block whitespace-nowrap t-body font-bold text-brand-dark">共 6 站</span></h1>
           <SpeakBtn text={say} />
         </header>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <div className="station-top mt-4 grid gap-4 lg:grid-cols-3">
           <Box icon="hand" title="要做什麼" tint="border-brand/30 bg-brand-tint">
             <p className="t-lead font-bold">{todo}</p>
           </Box>
@@ -134,7 +134,7 @@ export function StationFrame({ n, todo, look, where, whereExtra, lookTarget, nee
       {/* Bottom bar: same place on every station. */}
       <nav aria-label="上一站和下一站"
         className={`sticky bottom-0 z-20 border-t-2 ${done ? 'border-ok/50 bg-ok-wash' : 'border-line bg-paper'} shadow-[0_-4px_16px_rgb(0_0_0/0.06)]`}>
-        <div className="mx-auto grid w-full max-w-[1200px] grid-cols-[auto_1fr] items-center gap-3 px-4 py-2.5 sm:flex sm:flex-wrap sm:gap-4 sm:px-6 sm:py-4 lg:px-10">
+        <div className="station-bar mx-auto grid w-full max-w-[1200px] grid-cols-[auto_1fr] items-center gap-3 px-4 py-2.5 sm:flex sm:flex-wrap sm:gap-4 sm:px-6 sm:py-4 lg:px-10">
           {prev
             ? <Btn icon="left" href={stationHref(prev.n)} ariaLabel={`上一站：${prev.name}`}>上一站<span className="hidden sm:inline">：{prev.name}</span></Btn>
             : <Btn icon="home" href={href({ page: 'start' })}>回到起點</Btn>}
@@ -156,9 +156,10 @@ export function StationFrame({ n, todo, look, where, whereExtra, lookTarget, nee
                 下一站<span className="hidden sm:inline">：{next.name}</span>
               </Btn>
             ) : (
-              <Btn id="next-station" size={done || !action ? 'lg' : 'md'} tone={done ? 'primary' : 'secondary'} icon="refresh" disabled={nextBlocked}
-                onClick={() => { const tour = journey.tour; reset(); if (tour) update({ tour: false }); go({ page: 'start' }) }}>
-                回到起點<span className="hidden sm:inline">，再做一顆</span>
+              // Not done yet: only go back. Clearing the round is for a finished one.
+              <Btn id="next-station" size={done || !action ? 'lg' : 'md'} tone={done ? 'primary' : 'secondary'} icon={done ? 'refresh' : 'home'} disabled={nextBlocked}
+                onClick={() => { if (done) reset(); go({ page: 'start' }) }}>
+                回到起點{done && <span className="hidden sm:inline">，再做一顆</span>}
               </Btn>
             )}</div>
           </div>

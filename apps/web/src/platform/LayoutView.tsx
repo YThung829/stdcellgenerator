@@ -29,7 +29,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
   if (!layout || !geom) {
     return (
       <div style={{ height }} className="flex items-center justify-center rounded border border-dashed border-ink-700 text-[13px] text-ink-500">
-        還沒有解。先執行 solve_full，版面會畫在這裡。
+        還沒有版面。先按「執行並求解」，版面會畫在這裡。
       </div>
     )
   }
@@ -41,7 +41,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
   return (
     <div className="flex gap-3">
       <svg viewBox={`${minX} ${minY} ${W} ${H}`} style={{ height }} className="min-w-0 flex-1 rounded bg-ink-950"
-        role="img" aria-label="cell layout">
+        role="img" aria-label="版面圖">
         {/* track grid */}
         {Array.from({ length: Math.ceil(W / 15) + 1 }, (_, i) => minX + i * 15).map((x) => (
           <line key={`g${x}`} x1={x} x2={x} y1={minY} y2={maxY} stroke="var(--color-ink-100)" strokeOpacity={0.06} strokeWidth={0.6} />
@@ -97,7 +97,7 @@ export function LayoutView({ layout, height = 360 }: { layout: Layout | null; he
           <div className="mb-1 text-ink-500">nets（滑過看單一條）</div>
           <div className="flex flex-wrap gap-1">
             {nets.map((n) => (
-              <button key={n} onMouseEnter={() => setFocus(n)} onMouseLeave={() => setFocus(null)}
+              <button key={n} onMouseEnter={() => setFocus(n)} onMouseLeave={() => setFocus(null)} onFocus={() => setFocus(n)} onBlur={() => setFocus(null)}
                 className={`rounded border px-1 font-mono text-xs ${focus === n ? 'border-m1 text-m1' : 'border-ink-700 text-ink-300'}`}>
                 {n}
               </button>

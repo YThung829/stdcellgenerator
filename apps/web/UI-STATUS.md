@@ -1,6 +1,6 @@
 # UI status (guided stations, v2)
 
-Updated 2026-12-25 16:20. Dev server: http://localhost:5180 (API http://localhost:8000, data copy `data/platform-dev`).
+Updated 2026-12-26 after the second review (UI-REVIEW.md has the findings). Dev server: http://localhost:5180 (API http://localhost:8000).
 
 ## Done
 
@@ -48,7 +48,7 @@ Updated 2026-12-25 16:20. Dev server: http://localhost:5180 (API http://localhos
 - Tokens: cream paper `#faf6ee`, text `#2f2b26` (12.6:1), deep clay primary `#9a3f22` (white text 6.8:1),
   body 19px, lead 23px, h1 34px, line height 1.7, Atkinson Hyperlegible + Noto Sans TC / JhengHei.
 - The old pages are shown at 1.35× and follow the reader's text size (`.studio` in `index.css`); their inks are darker.
-- Contrast scan (4.5:1) on all 16 pages: 0 failures; a planted 2.0:1 element was found by the same scan. Focus ring 3px blue, skip link, aria-current on
+- Contrast scan: at least 7:1 on every guided page, buttons included; at least 4.5:1 for active text on the advanced pages. Focus ring 3px blue, skip link, aria-current on
   stepper/nav, live regions for run progress and copy.
 
 ## Review fixes (UI-REVIEW.md)
@@ -72,17 +72,10 @@ Updated 2026-12-25 16:20. Dev server: http://localhost:5180 (API http://localhos
 | P1-14 flywheel unreadable at 375 px | Fixed: a list on narrow windows; 18 px labels in the drawing |
 | P1-15 one error empties the page | Fixed: error boundary around the page, the top bar stays |
 | P1-16 thin font on advanced pages | Fixed: they use the reading font |
-| P1-9 one-click run recorded as the AI's | Episode: fixed in the UI. Its `solve_full` step is still logged as `local_model` (backend) |
+| P1-9 one-click run recorded as the AI's | Fixed: record and step are stored as `human` |
 
-P2 done: 1 (shorter), 2, 3, 4, 5, 6 (folder path once), 8, 9, 10, 11, 12, 16, 18, and most of the wording table.
-
-**P2 not done:**
-
-- 7: the engine writes its run folder across the top of each layout picture. Its height differs per cell (5% to 12%),
-  so a fixed crop would be wrong. Best fixed in the engine: use the cell name as the title.
-- 13, 14, 15 (給 Agent 用): links to each part, separate names for the copy buttons, folding the card JSON, Chinese
-  only in the skill texts, and a note that the curl lines need Git Bash.
-- 17: small labels in the Agent 工作台 drawing.
+P2 done: all except 14 (skill texts come from the API in two languages) and 17 (small labels in the 工作台 drawing).
+The second review's own fixes (R1 to R10) and what is still open are in UI-REVIEW.md.
 
 ## Checked (built-in browser)
 
@@ -97,9 +90,10 @@ P2 done: 1 (shorter), 2, 3, 4, 5, 6 (folder path once), 8, 9, 10, 11, 12, 16, 18
 - The engine does not produce GDS or LEF, so station 5 shows them as 「這次沒有」.
 - Feedback on an episode the AI already closed is saved as a note; there is no `feedback` action for closed
   episodes (the UI uses one as soon as `/meta` lists it).
-- `protocols/agui.py` logs solve-mode steps as `local_model`.
 - The sandbox in 開發區 needs the `opencode` CLI, which is not installed here; the page says how to install it.
   It also cannot start under `uvicorn --reload` on Windows.
-- A one-click run that is stopped before it has a result leaves its episode open (進行中).
+- A run that ends without a layout, or is cut off by a restart of the system, leaves its episode open (進行中).
+- DRC (the factory's own rules) is not connected. Station 4 and the report say so.
+- After a reload in the middle of a run the live lines are gone; station 3 waits for the record and uses its best layout.
 - Not tested: a real screen reader, hearing 唸給我聽, a real download to disk, a reader with dyslexia.
 - Lint: two `react(only-export-components)` warnings in `platform/ui.tsx`, there before this work.

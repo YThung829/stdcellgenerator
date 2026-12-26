@@ -119,11 +119,17 @@ export function NotReady({ what, state, onRetry, children }: { what: string; sta
   )
 }
 
-export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+export function ErrorBox({ error, onRetry, retryLabel = '再試一次', retryIcon = 'refresh', extra }: {
+  error: unknown; onRetry?: () => void
+  /** Name the button after what it really does, e.g. 「選別的檔案」. */
+  retryLabel?: string; retryIcon?: IconName
+  /** Another way on, next to the retry button. */
+  extra?: ReactNode
+}) {
   if (!error) return null
   const { title, next, copy, copyLabel } = plainError(error)
   return (
-    <Notice tone="error" title={title} action={onRetry && <Btn icon="refresh" onClick={onRetry}>再試一次</Btn>}>
+    <Notice tone="error" title={title} action={(onRetry || extra) && <>{onRetry && <Btn icon={retryIcon} onClick={onRetry}>{retryLabel}</Btn>}{extra}</>}>
       <p>{next}</p>
       {copy && <div className="mt-2"><CodeBlock code={copy} label={copyLabel} wrap /></div>}
     </Notice>
@@ -241,38 +247,61 @@ export function CodeBlock({ code, label = '複製', wrap }: { code: string; labe
 }
 
 // -------------------------------------------------------------- read aloud
+/** A Chinese voice of this computer, Taiwan first. Online voices send the text to their maker, so they are never used. */
 function pickVoice(): SpeechSynthesisVoice | null {
-  const voices = window.speechSynthesis?.getVoices() ?? []
+  const voices = (window.speechSynthesis?.getVoices() ?? []).filter((v) => v.localService)
   return voices.find((v) => /zh[-_]TW/i.test(v.lang)) ?? voices.find((v) => /zh[-_](HK|Hant)/i.test(v.lang))
     ?? voices.find((v) => /^zh/i.test(v.lang)) ?? null
 }
 
+/** Voices load late: wait a little for the first list before saying there is none. */
+function voicesReady(): Promise<void> {
+  const s = window.speechSynthesis
+  if (s.getVoices().length) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(t); s.removeEventListener('voiceschanged', done); resolve() }
+    const t = setTimeout(done, 1500)
+    s.addEventListener('voiceschanged', done)
+  })
+}
+
 export function SpeakBtn({ text }: { text: string }) {
   const [speaking, setSpeaking] = useState(false)
-  const [noVoice, setNoVoice] = useState(false)
+  const [problem, setProblem] = useState<'voice' | 'silent' | null>(null)
+  /** Which press is current: pressing again, or leaving the page, makes the earlier one stale. */
+  const turn = useRef(0)
   const supported = typeof window !== 'undefined' && 'speechSynthesis' in window
-  useEffect(() => () => { if (supported) window.speechSynthesis.cancel() }, [supported])
+  useEffect(() => () => { turn.current++; if (supported) window.speechSynthesis.cancel() }, [supported])
   if (!supported) return null
-  const toggle = () => {
+  const toggle = async () => {
     const s = window.speechSynthesis
-    if (speaking) { s.cancel(); setSpeaking(false); return }
+    const mine = ++turn.current
     s.cancel()
-    const v = pickVoice()
-    // Voices load late, so an empty list means "not known yet": try anyway.
-    if (!v && s.getVoices().length) { setNoVoice(true); return }
-    setNoVoice(false)
-    const u = new SpeechSynthesisUtterance(text)
-    if (v) u.voice = v
-    u.lang = v?.lang ?? 'zh-TW'
-    u.rate = 0.9
-    u.onend = () => setSpeaking(false)
-    u.onerror = () => setSpeaking(false)
-    s.speak(u)
+    setProblem(null)
+    if (speaking) { setSpeaking(false); return }
     setSpeaking(true)
+    await voicesReady()
+    if (mine !== turn.current) return
+    const v = pickVoice()
+    if (!v) { setSpeaking(false); setProblem('voice'); return }
+    const u = new SpeechSynthesisUtterance(text)
+    u.voice = v
+    u.lang = v.lang
+    u.rate = 0.9
+    let heard = false
+    u.onstart = () => { heard = true }
+    // Ended without ever starting: the browser kept silent, so say so instead of nothing.
+    const over = () => { if (mine === turn.current) { setSpeaking(false); if (!heard) setProblem('silent') } }
+    u.onend = over
+    u.onerror = over
+    s.speak(u)
   }
   return (
     <div className="flex flex-wrap items-center gap-3">
-      {noVoice && <span role="status" className="t-small">這台電腦沒有中文語音。</span>}
+      <span role="status" className="t-small">
+        {problem === 'voice' && <>這台電腦沒有中文語音。<br />到 Windows「設定」→「時間與語言」→「語音」，新增「中文（台灣）」。</>}
+        {problem === 'silent' && <>瀏覽器沒有唸出來。<br />請檢查音量，再按一次。</>}
+      </span>
       <Btn icon={speaking ? 'stop' : 'speaker'} onClick={toggle} pressed={speaking}>{speaking ? '停止朗讀' : '唸給我聽'}</Btn>
     </div>
   )

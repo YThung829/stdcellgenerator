@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { Operator } from './api'
+import type { Operator, StepResult } from './api'
 
 export function Panel({ title, actions, children, className = '', bodyClass = '' }: {
   title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string
@@ -77,6 +77,14 @@ export function StatusDot({ status }: { status: string }) {
   return <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${color}`} />
 }
 
+/** The verdict of one step in words. Wires still missing is the first half of the work, not a failure. */
+export function StepVerdict({ r }: { r: Pick<StepResult, 'delta' | 'verifier'> }) {
+  const d = r.delta ?? {}
+  if (d.unrouted) return <span className="text-ink-400">只排了位置，還沒接線</span>
+  if (r.verifier?.pass) return <span className="text-diff">{d.verified_gained ? '✓ 通過檢查了' : '✓ 檢查通過'}</span>
+  return <span className="text-poly">✗ 沒通過檢查</span>
+}
+
 const EP_STATUS: Record<string, string> = {
   open: '進行中', success: '成功', abandoned: '放棄', unverified: '未通過驗證', taken_over: '人接手',
 }
@@ -134,9 +142,9 @@ export function SubTabs<T extends string>({ value, onChange, items }: {
   value: T; onChange: (v: T) => void; items: [T, string][]
 }) {
   return (
-    <div className="flex gap-1 whitespace-nowrap">
+    <div className="flex flex-wrap gap-1 whitespace-nowrap">
       {items.map(([k, label]) => (
-        <button key={k} onClick={() => onChange(k)}
+        <button key={k} onClick={() => onChange(k)} aria-pressed={value === k}
           className={`rounded-full px-3 py-1 text-[13px] transition-colors ${value === k
             ? 'bg-ink-850 font-medium text-ink-100 ring-1 ring-ink-800' : 'text-ink-400 hover:bg-ink-850/60 hover:text-ink-200'}`}>
           {label}

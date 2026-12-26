@@ -79,7 +79,12 @@ export function S6Teach() {
       qc.invalidateQueries({ queryKey: ['episode', journey.episodeId] })
       qc.invalidateQueries({ queryKey: ['soft'] })
       // The answer to 「系統學到了什麼」 opens below the fold: go there, and take the focus along.
-      setTimeout(() => { pointAt('learned'); document.getElementById('learned')?.focus({ preventScroll: true }) }, 200)
+      // The answers arrive a moment later and push the page around, so start from its title.
+      setTimeout(() => {
+        const el = document.getElementById('learned')
+        el?.focus({ preventScroll: true })
+        pointAt('learned', 'start')
+      }, 200)
     },
   })
 
@@ -138,7 +143,7 @@ export function S6Teach() {
 
       {sent && (
         <Panel className="!border-info/40">
-          <section id="learned" tabIndex={-1} className="g-stack">
+          <section id="learned" tabIndex={-1} className="g-stack [overflow-anchor:none]">
             <H2 icon="book">系統學到了什麼</H2>
             <p className="t-body">
               <b>{recorded}</b>

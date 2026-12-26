@@ -10,14 +10,14 @@ import {
 
 export function Workbench({ episodeId, onOpen }: { episodeId: string | null; onOpen: (id: string | null) => void }) {
   return (
-    <div className="grid h-full min-h-0 content-start gap-3 overflow-auto p-3 scroll-thin xl:content-stretch xl:grid-cols-[15.5rem_minmax(0,1fr)_18.5rem] xl:overflow-hidden">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-3 overflow-auto p-3 scroll-thin xl:content-stretch xl:grid-cols-[15.5rem_minmax(0,1fr)_18.5rem] xl:overflow-hidden">
       <NewEpisode onOpen={onOpen} current={episodeId} />
       {episodeId ? <EpisodeView id={episodeId} /> : (
         <Panel className="xl:col-span-2">
           <Empty>
             <div className="max-w-md space-y-2">
-              <p className="text-sm text-ink-200">選一顆 cell，開一個 episode。</p>
-              <p>你可以自己一步步操作，也可以交給本機 AI（{'qwen3:8b'}）。不論誰操作，每一步都會被記錄，成為訓練資料。</p>
+              <p className="text-sm text-ink-200">選一顆 cell，開一筆新的工作紀錄。</p>
+              <p>你可以自己一步步操作，也可以交給本機 AI（{'qwen3:8b'}）。不論誰操作，每一步都會記下來。</p>
             </div>
           </Empty>
         </Panel>
@@ -115,7 +115,7 @@ function NewEpisode({ onOpen, current }: { onOpen: (id: string | null) => void; 
               </li>
             ))}
           </ul>
-        ) : <Empty>沒有進行中的 episode。</Empty>}
+        ) : <Empty>沒有進行中的工作紀錄。</Empty>}
       </Panel>
     </div>
   )
@@ -171,8 +171,8 @@ function EpisodeView({ id }: { id: string }) {
   const last = st?.last_result
   const m = (selected?.result?.metrics ?? last?.metrics ?? {}) as Record<string, number>
   const isOpen = data?.status === 'open'
-  const passWord = (r?: { verifier?: { pass?: boolean | null } | null } | null) =>
-    r?.verifier?.pass ? <span className="text-diff">通過</span> : r ? <span className="text-poly">未通過</span> : '—'
+  const passWord = (r?: { delta?: Record<string, unknown>; verifier?: { pass?: boolean | null } | null } | null) =>
+    r?.delta?.unrouted ? <span className="text-ink-400">還沒接線</span> : r?.verifier?.pass ? <span className="text-diff">通過</span> : r ? <span className="text-poly">未通過</span> : '—'
 
   return (
     <>
@@ -190,7 +190,7 @@ function EpisodeView({ id }: { id: string }) {
             </span>
           </div>
           {data?.task && <p className="text-[13px] text-ink-300">{data.task}</p>}
-          <div className="grid grid-cols-3 gap-4 border-t sm:grid-cols-5 border-ink-800 pt-3">
+          <div className="grid grid-cols-3 gap-4 border-t min-[1400px]:grid-cols-5 border-ink-800 pt-3">
             <Stat label="最佳 objective" value={fmt(best?.objective)} sub={best ? `第 ${best.seq} 步` : '尚未求解'} />
             <Stat label={selected ? `第 ${selected.seq} 步 objective` : '最新 objective'}
               value={fmt(selected?.result?.objective ?? last?.objective)} sub={selected?.result?.status ?? last?.status} />
@@ -223,7 +223,7 @@ function EpisodeView({ id }: { id: string }) {
             )}
             {tab === 'image' && (
               (selected ?? events.filter((e) => e.result && e.result.status !== 'QUERY').at(-1))
-                ? <img alt="engine render" className="max-h-[420px] rounded bg-white"
+                ? <img alt="引擎畫的版面圖" className="max-h-[420px] rounded bg-white"
                     src={`${(import.meta.env.VITE_API_BASE ?? 'http://localhost:8000')}/api/platform/events/${(selected ?? events.filter((e) => e.result && e.result.status !== 'QUERY').at(-1))!.id}/image`} />
                 : <Empty>還沒有求解結果。</Empty>
             )}
@@ -322,7 +322,7 @@ function BrainTab({ id, stamp }: { id: string; stamp: string }) {
   const rank = useQuery({ queryKey: ['rank', id, stamp], queryFn: () => api.rank(id) })
   const rows = useMemo(() => (rank.data?.ranking ?? []).slice(0, 8), [rank.data])
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div>
         <h3 className="mb-1.5 text-[13px] font-semibold text-ink-300">本機 AI 這一輪會讀到的內容</h3>
         <pre className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-ink-300">{brief.data ?? '…'}</pre>

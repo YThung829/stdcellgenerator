@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Agents } from './Agents'
 import { Boundary } from './Boundary'
+import { useSoft } from './gapi'
 import { Icon, type IconName } from './icons'
-import { Btn } from './kit'
+import { Btn, NotReady } from './kit'
 import { ADVANCED_PAGES, STATIONS, href, stationHref, useRoute, type Advanced, type Route } from './route'
 import { AdvancedCards, Start } from './Start'
 import { Status } from './Status'
@@ -117,8 +118,12 @@ function TopBar({ route }: { route: Route }) {
 }
 
 /** Advanced pages keep their original dense layout; this bar says where you are and how to get back. */
+/** Pages whose lists would only look empty when the system is off. The others say it themselves. */
+const SILENT_WHEN_OFF: Advanced[] = ['knowledge', 'experiment', 'workbench', 'episodes']
+
 function AdvancedBar({ page }: { page: Advanced }) {
   const { journey } = useStore()
+  const alive = useSoft<unknown>(['alive'], SILENT_WHEN_OFF.includes(page) ? '/meta' : null, 15000)
   const items = ADVANCED_PAGES.filter((a) => a.key !== 'status' && a.key !== 'agents')
   // Came here from station 3 (我自己來): show the way back, in the place every page has its next step.
   const fromStation3 = page === 'workbench' && journey.mode === 'manual' && !!journey.episodeId && !journey.runFinished
@@ -137,6 +142,9 @@ function AdvancedBar({ page }: { page: Advanced }) {
           ))}
         </nav>
       </div>
+      {alive.data?.state === 'offline' && (
+        <div className="mt-2 max-w-3xl"><NotReady what="系統" state="offline" onRetry={() => location.reload()} /></div>
+      )}
       {fromStation3 && (
         <div className="mt-2 flex flex-wrap items-center gap-3 rounded-2xl border-2 border-info/40 bg-info-tint px-4 py-2">
           <Icon name="flag" size={24} className="text-info" />
@@ -173,6 +181,14 @@ export function Shell({ renderAdvanced }: { renderAdvanced: (page: Advanced, ep:
   const key = route.page === 'station' ? `s${route.n}` : route.page
 
   useEffect(() => { document.title = `${pageName(route)}｜排版工作站` }, [route])
+
+  // A file dropped beside the drop box must not make the browser leave the app and open the file.
+  useEffect(() => {
+    const keep = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }
+    window.addEventListener('dragover', keep)
+    window.addEventListener('drop', keep)
+    return () => { window.removeEventListener('dragover', keep); window.removeEventListener('drop', keep) }
+  }, [])
 
   // A new page starts at the top, and focus moves to it for keyboard and screen-reader users.
   const firstRender = useRef(true)

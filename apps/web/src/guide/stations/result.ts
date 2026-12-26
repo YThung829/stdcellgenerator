@@ -45,10 +45,12 @@ export function useBestRecord(ep: Episode | undefined) {
   })
   const scanned = (list.data?.episodes ?? [])
     .filter((e) => e.id !== ep?.id && e.initial_config?.cell === cfg?.cell && e.initial_config?.preset === cfg?.preset
-      && (e.initial_config?.netlist_id ?? null) === (cfg?.netlist_id ?? null) && typeof e.best_objective === 'number')
+      && (e.initial_config?.netlist_id ?? null) === (cfg?.netlist_id ?? null) && typeof e.best_objective === 'number'
+      // The list's score may come from a step without wires; only a finished, checked record can be the one to beat.
+      && e.status === 'success')
     .sort((a, b) => (a.best_objective as number) - (b.best_objective as number))[0]
-  // Prefer the best-known entry when it is another episode and at least as good.
-  const rival = known && known.episode_id !== ep?.id && (!scanned || known.score <= (scanned.best_objective as number))
+  // The best-known table holds checked results only, so it wins whenever it names another episode.
+  const rival = known && known.episode_id !== ep?.id
     ? { id: known.episode_id, best_objective: known.score } : scanned
   const detail = useQuery({
     queryKey: ['episode', rival?.id],

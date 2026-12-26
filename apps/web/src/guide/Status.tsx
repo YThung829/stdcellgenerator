@@ -21,11 +21,11 @@ interface Flow {
   next_due?: string; available?: boolean; detail?: string
 }
 const COUNT_WORDS: Record<string, string> = {
-  episodes: '集數', events: '步驟', open: '進行中', entries: '條目', counts_logged: '計數', cases: '案例',
+  episodes: '工作紀錄', events: '步驟', open: '進行中', entries: '條目', counts_logged: '計數', cases: '案例',
   with_precision: '有精確度', probes: '探針', promotions: '晉升', shown: '給 AI 看過', cited: '被引用',
   versions: '版本', active_version: '使用中版本', active: '使用中', predictions_logged: '預測紀錄', eval_runs: '評估',
   imported_runs: '匯入', items: '待辦', explore_episodes: '自動探索', library_episodes: '元件庫', jobs_running: '執行中',
-  confidential_episodes: '機密集數', confidential_entries: '機密條目', runs: '次數',
+  confidential_episodes: '機密紀錄', confidential_entries: '機密條目', runs: '次數',
 }
 const total = (v: unknown): number | null => {
   if (typeof v === 'number') return v
@@ -98,6 +98,32 @@ function ago(ts: unknown): string {
   return `${Math.round(s / 86400)} 天前`
 }
 
+const pct = (v: number) => `${Math.round(v * 100)}%`
+/** Why something was adopted or not, in plain words; the raw sentence when the shape is unknown. */
+function reasonWords(p: any): string {
+  const m = p.metrics ?? {}, raw = String(p.reason)
+  if (/^migration/i.test(raw)) return '系統升級時，保留了最新的版本。'
+  const mine = m.candidate?.pairwise_rank_acc
+  if (p.kind === 'predictor' && typeof mine === 'number') {
+    const old = m.active?.pairwise_rank_acc
+    // Before the shared exam, the old version was judged by its own, easier test.
+    const fair = !/recorded test metrics|may have trained/i.test(String(m.compared_on ?? ''))
+    return [
+      `考試是「哪個做法比較好」。它猜對 ${pct(mine)}。`,
+      mine < 0.5 ? '比丟銅板（50%）還差。' : '',
+      fair && typeof old === 'number' ? `第 ${m.active_version} 版考同一份，猜對 ${pct(old)}。` : '',
+      fair ? '' : '那時沒有和舊版考同一份，不能直接比。',
+    ].join('')
+  }
+  if (/^weights?$/.test(String(p.kind)) && m.success && typeof m.n === 'number') {
+    return `考 ${m.n} 題：新模型成功 ${m.success.candidate} 題，原本的模型成功 ${m.success.base} 題。${m.n < 30 ? '題數很少，只能參考。' : ''}`
+  }
+  if (p.kind === 'knowledge' && typeof m.fired === 'number') {
+    return `用過 ${m.fired} 次，對了 ${m.correct ?? 0} 次。系統的把握是 ${pct(m.precision_lb ?? 0)}，要 ${pct(m.min_precision ?? 0.8)} 以上才採用。`
+  }
+  return raw
+}
+
 // ------------------------------------------------------------ the diagram
 function Node({ x, y, w = 236, title, count, unit, sub }: { x: number; y: number; w?: number; title: string; count?: number | string; unit?: string; sub: string }) {
   return (
@@ -138,7 +164,7 @@ function Flywheel({ ops, solves, verified, entries, verifiedEntries, predictorV,
         <b>④ 學習</b>
         {learn.map(([t, v]) => <span key={t} className="block">{t}：{v}</span>)}
       </li>
-      <li className="px-4 t-body text-soft">再回到 ①。每做一次，系統就多學一點。</li>
+      <li className="px-4 t-body text-soft">再回到 ①。每做一次，就多一筆紀錄可以學。</li>
     </ol>
     <svg viewBox="0 0 900 560" className={`hidden w-full md:block ${paused ? 'fly-paused' : ''}`} role="img"
       aria-label={`資料飛輪：操作者 ${ops ?? '?'} 筆紀錄，求解 ${solves ?? '?'} 次，驗證通過 ${verified ?? '?'} 筆，知識條目 ${entries ?? '?'} 條，然後回到操作者。`}>
@@ -165,7 +191,7 @@ function Flywheel({ ops, solves, verified, entries, verifiedEntries, predictorV,
         ))}
       </g>
       <text x={cx} y={cy - 6} textAnchor="middle" fontSize={20} fontWeight={700} fill="var(--color-text)">每做一次</text>
-      <text x={cx} y={cy + 24} textAnchor="middle" fontSize={20} fontWeight={700} fill="var(--color-text)">系統就多學一點</text>
+      <text x={cx} y={cy + 24} textAnchor="middle" fontSize={20} fontWeight={700} fill="var(--color-text)">就多一筆紀錄可以學</text>
     </svg>
     </>
   )
@@ -201,7 +227,7 @@ export function Status() {
 
   const fallbackHealth: Health[] = [
     { name: '後端 API', ok: stats.isSuccess ? true : stats.isError ? false : null, message: stats.isSuccess ? '連得上。' : '連不上。', fix: '打開 PowerShell，到專案資料夾，執行 .\\scripts\\start.ps1' },
-    { name: '本機 AI（Ollama）', ok: ping.data ? !!ping.data.reachable : null, message: ping.data?.reachable ? `可以用：${ping.data.model}` : '連不上。「AI 幫我做」會改用腳本策略。', fix: '打開 Ollama，並下載模型。' },
+    { name: '本機 AI（Ollama）', ok: ping.data ? !!ping.data.reachable : null, message: ping.data?.reachable ? `可以用：${ping.data.model}` : '連不上。「AI 幫我做」現在不能用。「一鍵求解」可以用。', fix: '打開 Ollama，並下載模型。' },
     { name: '預測器', ok: predictor.data ? predictor.data.active_version != null : null, message: predictor.data?.active_version != null ? `第 ${predictor.data.active_version} 版在使用中。` : '還沒有訓練。', fix: '到「訓練」頁按「訓練預測器」。' },
   ]
 
@@ -255,7 +281,7 @@ export function Status() {
                 {hl.ready !== undefined && (
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <VerdictBadge big v={hl.ready ? 'pass' : 'fail'} word={hl.ready ? '可以用了' : '有地方要修'} />
-                    {hl.summary && <span className="t-body">{hl.summary}</span>}
+                    {hl.summary && !/^(可以用了|有地方要修)[。]?$/.test(hl.summary) && <span className="t-body">{hl.summary}</span>}
                   </div>
                 )}
                 <HealthList items={hl.items} />
@@ -278,15 +304,17 @@ export function Status() {
               <ul className="mt-3">
                 {promos.slice(0, 8).map((p, i) => {
                   const yes = /^(promot|accept|activ|pass|verified|approve)/i.test(String(p.decision))
-                  const word = yes ? '採用' : /demot/i.test(String(p.decision)) ? '退回' : '不採用'
+                  // A model that passed its test is only 「採用」 once somebody switches it on.
+                  const idle = yes && /^weights?$/.test(String(p.kind)) && !activeW
+                  const word = idle ? '通過考試，還沒啟用' : yes ? '採用' : /demot/i.test(String(p.decision)) ? '退回' : '不採用'
                   return (
                     <li key={p.id ?? i} className="flex flex-col gap-1 border-b-2 border-line-soft py-3 last:border-b-0">
                       <div className="flex flex-wrap items-center gap-3">
-                        <VerdictBadge v={yes ? 'pass' : 'fail'} word={word} />
+                        <VerdictBadge v={idle ? 'wait' : yes ? 'pass' : 'fail'} word={word} />
                         <span className="t-body font-bold">{KIND[p.kind] ?? p.kind}{p.kind === 'predictor' ? `第 ${p.subject} 版` : `：${String(p.subject ?? '')}`}</span>
                         <span className="t-small text-soft">{ago(p.ts)}</span>
                       </div>
-                      {p.reason && <p className="t-body text-soft">{/^migration/i.test(String(p.reason)) ? '系統升級時，保留了最新的版本。' : String(p.reason)}</p>}
+                      {p.reason && <p className="t-body text-soft">{reasonWords(p)}</p>}
                     </li>
                   )
                 })}

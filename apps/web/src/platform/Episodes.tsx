@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from './api'
+import { openRow } from './keys'
 import { Timeline } from './Timeline'
 import { Btn, Empty, EpisodeStatus, ErrorLine, OperatorBadge, Panel, ago, fmt, inputCls } from './ui'
 
@@ -26,13 +27,13 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
       <Panel title="工作紀錄" bodyClass="flex min-h-0 flex-col"
         actions={
           <>
-            <select className={`${inputCls} w-32`} value={operator} onChange={(e) => setOperator(e.target.value)}>
+            <select className={`${inputCls} w-32`} aria-label="誰做的" value={operator} onChange={(e) => setOperator(e.target.value)}>
               <option value="">所有操作者</option>
-              {['human', 'cloud_model', 'local_model', 'auto_explore', 'replay'].map((o) => <option key={o}>{o}</option>)}
+              {[['human', '人'], ['cloud_model', '雲端老師'], ['local_model', '本機 AI'], ['auto_explore', '自動探索'], ['replay', '重播']].map(([o, t]) => <option key={o} value={o}>{t}</option>)}
             </select>
-            <select className={`${inputCls} w-28`} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select className={`${inputCls} w-28`} aria-label="狀態" value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">所有狀態</option>
-              {['open', 'success', 'unverified', 'abandoned'].map((o) => <option key={o}>{o}</option>)}
+              {[['open', '進行中'], ['success', '成功'], ['unverified', '未通過驗證'], ['abandoned', '放棄']].map(([o, t]) => <option key={o} value={o}>{t}</option>)}
             </select>
           </>
         }>
@@ -43,7 +44,7 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
             </thead>
             <tbody>
               {list.data?.episodes.map((e) => (
-                <tr key={e.id} onClick={() => setSel(e.id)}
+                <tr key={e.id} {...openRow(() => setSel(e.id))}
                   className={`h-10 cursor-pointer whitespace-nowrap border-t border-ink-800 hover:bg-ink-850/70 ${sel === e.id ? 'bg-accent/[0.08]' : ''}`}>
                   <td className="px-3 font-medium text-ink-100">{e.initial_config.cell}</td>
                   <td className="hidden max-w-[22rem] truncate px-3 text-ink-400 2xl:table-cell" title={e.task}>{e.task}</td>
@@ -57,10 +58,10 @@ export function Episodes({ onOpen }: { onOpen: (id: string) => void }) {
               ))}
             </tbody>
           </table>
-          {list.data?.episodes.length === 0 && <Empty>沒有符合條件的 episode。</Empty>}
+          {list.data?.episodes.length === 0 && <Empty>沒有符合條件的工作紀錄。</Empty>}
         </div>
       </Panel>
-      {sel ? <Detail id={sel} onOpen={onOpen} /> : <Panel><Empty>點一筆 episode 看完整軌跡。</Empty></Panel>}
+      {sel ? <Detail id={sel} onOpen={onOpen} /> : <Panel><Empty>點左邊一筆紀錄，這裡會列出它的每一步。</Empty></Panel>}
     </div>
   )
 }

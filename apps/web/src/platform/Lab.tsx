@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from './api'
+import { openRow } from './keys'
 import { LayoutView } from './LayoutView'
 import { Btn, Empty, ErrorLine, Field, Panel, fmt, inputCls } from './ui'
 
@@ -54,7 +55,7 @@ export function RoutingSweep({ onOpen }: { onOpen: (id: string) => void }) {
                 {summary.rows.map((r) => {
                   const best = Math.min(...summary.rows!.filter((x) => x.objective != null).map((x) => x.objective))
                   return (
-                    <tr key={r.event_id} onClick={() => setPicked(r.event_id)}
+                    <tr key={r.event_id} {...openRow(() => setPicked(r.event_id))}
                       className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850 ${shown === r.event_id ? 'bg-ink-850' : ''}`}>
                       <td className="px-3 py-1.5 font-mono text-ink-200">{JSON.stringify(r.variant)}</td>
                       <td className="px-3 text-ink-300">{r.status}</td>

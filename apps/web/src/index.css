@@ -29,21 +29,21 @@
   --color-ink-850: #efece5;
   --color-ink-800: #e5e1d8;
   --color-ink-700: #d5d0c5;
-  --color-ink-600: #7a7367;
-  --color-ink-500: #665f55;
-  --color-ink-400: #544e46;
-  --color-ink-300: #504c45;
+  --color-ink-600: #665f55;
+  --color-ink-500: #524d45;
+  --color-ink-400: #4c473f;
+  --color-ink-300: #46423b;
   --color-ink-200: #3b3834;
   --color-ink-100: #1f1e1c;
 
-  --color-accent: #9a3f22;
+  --color-accent: #953c20;
   --color-on-accent: #ffffff;
 
-  --color-m0: #7d5200;
-  --color-m1: #1f6a87;
+  --color-m0: #6e4800;
+  --color-m1: #1a5a74;
   --color-m2: #9a3568;
-  --color-diff: #2f6b45;
-  --color-poly: #a1382d;
+  --color-diff: #235c39;
+  --color-poly: #8f2f25;
 
   /* The old studio pages speak slate; point them at the same warm ramp. */
   --color-slate-950: var(--color-ink-950);
@@ -128,19 +128,19 @@ body {
   --color-line-soft: #ebe3d4;
   --color-edge: #8a7f6c;
   --color-text: #2f2b26;
-  --color-soft: #55504a;
-  --color-brand: #9a3f22;
+  --color-soft: #4d4843;
+  --color-brand: #953c20;
   --color-brand-dark: #7b311a;
   --color-brand-tint: #f6e4d9;
-  --color-ok: #23603a;
+  --color-ok: #205735;
   --color-ok-tint: #e0efe3;
   --color-ok-wash: #eef6ef;
   --color-code: #f3eee4;
-  --color-bad: #a1271c;
+  --color-bad: #8c2218;
   --color-bad-tint: #f8e0dc;
-  --color-warn: #774d00;
+  --color-warn: #6b4500;
   --color-warn-tint: #f7ead0;
-  --color-info: #1c5a80;
+  --color-info: #195174;
   --color-info-tint: #e0ecf4;
 }
 
@@ -178,6 +178,12 @@ body {
   text-align: left;
 }
 .guide p { max-width: 35em; }
+/* Low windows (a projector, a laptop with a tall browser bar): less air, more of the work in sight. */
+@media (min-width: 1024px) and (max-height: 760px) {
+  .guide .station-bar { padding-block: 0.5rem; }
+  .guide .station-box { padding-block: 0.6rem; }
+  .guide .station-top { margin-top: 0.5rem; }
+}
 .guide :focus-visible {
   outline: 3px solid var(--color-info);
   outline-offset: 3px;

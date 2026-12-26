@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api, type PlaybookEntry } from './api'
+import { openRow } from './keys'
 import { Btn, Empty, ErrorLine, Panel, SubTabs, ago, fmt, inputCls } from './ui'
 
 type Tab = 'search' | 'playbook' | 'rules' | 'wiki' | 'cases' | 'gaps'
@@ -100,7 +101,7 @@ function Playbook() {
               {entries.map((e) => {
                 const total = e.helpful + e.harmful + e.neutral || 1
                 return (
-                  <tr key={e.id} onClick={() => setSel(e)} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850/70 ${sel?.id === e.id ? 'bg-accent/[0.08]' : ''}`}>
+                  <tr key={e.id} {...openRow(() => setSel(e))} className={`cursor-pointer border-t border-ink-800 hover:bg-ink-850/70 ${sel?.id === e.id ? 'bg-accent/[0.08]' : ''}`}>
                     <td className="max-w-0 px-3 py-2">
                       {e.kind === 'insight'
                         ? <div className="truncate text-ink-100" title={e.advice}><span className="mr-1.5 rounded bg-accent/15 px-1 text-[11px] text-accent">洞見</span>{e.advice}</div>

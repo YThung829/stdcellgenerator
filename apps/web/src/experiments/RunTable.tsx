@@ -11,6 +11,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { api, type Experiment, type Run, type RunStatus } from '../api'
+import { openRow } from '../platform/keys'
 import { RunLog } from './RunLog'
 
 const STATUS_STYLE: Record<RunStatus, string> = {
@@ -160,7 +161,7 @@ export function RunTable({ experiment }: { experiment: Experiment }) {
             {runs.map((run) => (
               <tr
                 key={run._id}
-                onClick={() => setSelected(run._id)}
+                {...openRow(() => setSelected(run._id))}
                 className={`cursor-pointer border-t border-slate-800/70 transition
                             hover:bg-slate-800/40
                             ${current?._id === run._id ? 'bg-slate-800/60' : ''}`}

@@ -102,7 +102,7 @@ export function Start() {
                     <span className="flex items-center gap-2 t-lead font-bold text-text"><Icon name={s.icon} />{s.name}</span>
                     <span className="mt-1 block t-body text-soft">{s.line}</span>
                     <span className="mt-2 block t-body font-bold">
-                      {here ? <span className="text-brand">▶ 你在這裡</span> : done ? <span className="text-ok">✓ 完成</span> : <span className="text-soft">還沒開始</span>}
+                      {here ? <span className="text-brand-dark">▶ 你在這裡</span> : done ? <span className="text-ok">✓ 完成</span> : <span className="text-soft">還沒開始</span>}
                     </span>
                   </span>
                 </a>

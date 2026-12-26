@@ -1,21 +1,32 @@
-# CellGen 平台：會自己變強的標準元件排版系統
+# CellGen 平台：丟一個電路檔，自動排好版面
 
-**丟一個電路檔進來，系統自動排好版面，再用三種檢查確認它是對的。**
-每做一次，系統就多學一點。人、地端 AI、雲端 AI 都走同一條路，資料不外流。
+**標準元件（standard cell）是晶片的小積木。換一種製程，每顆積木都要重新排版。**
+CellGen 幫你排，再幫你檢查對不對。
 
-*English: an agent-native place-and-route platform for standard cells. Upload a netlist, get a
-verified layout (solver, structure and logic-LVS checks). Every run is recorded as a replayable
-episode and feeds a data flywheel — verified lessons, a learned predictor and fine-tuned local
-weights — so the next run is better. Humans, local LLMs and cloud agents (MCP, A2A, AG-UI) share
-one Action API. Customer designs stay on-prem.*
+1. 你丟一個電路檔（`.cdl`）進來。
+2. 系統自動排好電晶體和走線。
+3. 三個檢查：求解、結構、邏輯 LVS。都過才算數。
+4. 你拿到版面圖和報告。系統留下紀錄，從裡面學。
 
-![系統架構動畫](docs/images/architecture.gif)
+人用網頁。AI 和別的 agent 用 MCP、A2A、AG-UI。大家走同一個入口。客戶設計不上雲。
+
+![真的走一次 6 個站：放電路、選製程、開始排版、看結果、拿檔案、教系統](docs/images/demo.gif)
+
+*真實畫面，等待的時間剪短了。用的檔案是 [`4-ao21-new.cdl`](examples/try-me/4-ao21-new.cdl)，8 顆電晶體。*
+
+**現在還做不到的：** 還不會輸出 GDS、LEF。還沒接 DRC。所以還不能直接送下線。
+
+*English: CellGen is a place-and-route platform for standard cells. Upload a netlist and get a layout
+checked by a solver, a structure check and logic LVS. People use a guided six-step web page; agents use
+MCP, A2A or AG-UI; everyone goes through one Action API, and every step is recorded and replayable.
+Lessons reach the AI as instructions only after they pass a precision gate. Confidential designs never go
+to cloud models. Not done yet: GDS/LEF output and DRC.*
 
 ---
 
 ## 📌 目錄
 
-1. [3 分鐘開始](#-3-分鐘開始)
+1. [快速開始](#-快速開始)
 2. [丟丟看](#-丟丟看)
 3. [6 個站](#-6-個站)
 4. [給 Agent 用](#-給-agent-用)
@@ -30,10 +41,11 @@ one Action API. Customer designs stay on-prem.*
 
 ---
 
-## 🚀 3 分鐘開始
+## 🚀 快速開始
 
 **需要：** Windows 10/11、PowerShell、[Node.js LTS](https://nodejs.org)、Python 3.11
-（或 [uv](https://docs.astral.sh/uv/)，它會自己裝 3.11）。第一次安裝要網路。
+（或 [uv](https://docs.astral.sh/uv/)，它會自己裝 3.11）。第一次安裝要下載套件，時間看你的網路。
+「一鍵求解」不需要顯示卡。「AI 幫我做」有顯示卡會快很多。
 
 | 步 | 指令 | 做什麼 |
 |---|---|---|
@@ -95,8 +107,8 @@ one Action API. Customer designs stay on-prem.*
 
 *真實畫面：把 `4-ao21-new.cdl` 從第 1 站走到第 6 站。本機資料夾路徑已遮住。*
 
-**為閱讀困難的人設計：** 暖色米白底、深灰字（對比 ≥ 7:1）、大字、Atkinson Hyperlegible 字型、
-每個術語旁邊都有「這是什麼？」、字級和行距可以調。
+**為閱讀困難的人設計：** 暖色米白底、深灰字（對比 ≥ 7:1）、大字、Atkinson Hyperlegible 字型。
+每個術語旁邊都有「這是什麼？」。字級和行距可以調。可以唸給你聽。
 
 進階頁（原本的功能都還在）：知識庫、訓練（預測器＋微調）、實驗區、開發區、Agent 工作台、
 工作紀錄、系統狀態、給 Agent 用。
@@ -110,31 +122,37 @@ one Action API. Customer designs stay on-prem.*
 
 **MCP**（給 Claude、opencode 這類工具型 agent）
 - 啟動：`python -m cellgen_platform.mcp_server`（stdio）。
-- agent 直接呼叫排版動作：開 episode、求解、查知識。
+- 最簡單：呼叫一次 `layout_cell`，就排好一顆 cell。也可以自己開工作、求解、查知識。
+- 預設當成雲端呼叫者：**看不到客戶設計**。
 - 設定片段：[examples/agents/mcp-config.json](examples/agents/mcp-config.json)。
 
 **A2A**（別的 agent 把工作丟過來）
 - 名片：`GET /.well-known/agent-card.json`；任務：`POST /api/platform/a2a`（JSON-RPC）。
 - 方法：`message/send`、`message/stream`、`tasks/get`、`tasks/cancel`。
-- 預設當成雲端呼叫者：**看不到機密設計**。範例：[a2a-demo.ps1](examples/agents/a2a-demo.ps1)。
+- 預設當成雲端呼叫者：**看不到客戶設計**。範例：[a2a-demo.ps1](examples/agents/a2a-demo.ps1)。
 
 **AG-UI**（前端即時看 AI 每一步）
 - `POST /api/platform/agui`，回傳 SSE 事件流。
 - 第 3 站「AI 幫我做」就是用它；CopilotKit 之類的前端也能接。
 - 範例：[agui-demo.ps1](examples/agents/agui-demo.ps1)。
 
+2026-12-26 實測：三種接法都各排好一顆小 cell，三個檢查都通過。
+
 ---
 
 ## 🏗 架構與 5 條管線
 
-三個區，一個飛輪。所有寫入都只走一條路：**Action API**。
+![系統架構動畫](docs/images/architecture.gif)
+
+一個飛輪，加上原本的兩個區。所有寫入都只走一條路：**Action API**。
+「工作紀錄」在程式裡叫 episode。
 
 ```
  開發區（沙盒＋opencode）   實驗區（批次＋worker）     平台（Action API）
-  寫新規則積木  ─────────►  一批 cell 一起跑  ───────►  每一步都記成 episode
+  寫新規則積木  ─────────►  一批 cell 一起跑  ───────►  每一步都記成工作紀錄
         ▲                                                   │
-        │  知識缺口                                          ▼
-        └──────────  晉升決定  ◄──  評估  ◄──  驗證：求解／結構／邏輯 LVS
+        │  卡住的地方                                        ▼
+        └─────────────────────────────────  檢查：求解／結構／邏輯 LVS
                                                             │
              ┌──────────────┬──────────────┬────────────────┘
              ▼              ▼              ▼
@@ -149,13 +167,14 @@ one Action API. Customer designs stay on-prem.*
 
 | # | 管線 | 做什麼 | 對應 |
 |---|---|---|---|
-| ① | **操作** | 任何操作者 → 動作 → 求解 → 驗證 → 計分 → 記成 episode | F1、F12 |
-| ② | **顯式知識** | episode 結束 → 計數 → **精確度門檻** → 附編號放進下一次的簡報 | F2、F3、F4 |
-| ③ | **隱式預測** | 新樣本夠了 → 重訓預測器 → 不比舊版差才上線 → 排名給 AI 參考 | F5、F6 |
-| ④ | **權重** | 驗證過的例子 → QLoRA 微調地端模型 → 評估 → 過門檻才啟用 | F7、F8 |
-| ⑤ | **兩區橋接** | 實驗區結果 → episode；知識缺口 → 開發區待辦；自動補資料 | F9、F10、F11 |
+| ① | **操作** | 動作 → 求解 → 檢查 → 計分 → 存成工作紀錄 | F1、F12 |
+| ② | **顯式知識** | 工作紀錄 → 算次數 → 重播驗證 → 過**精確度門檻**，才叫 AI 照做 | F2、F3、F4 |
+| ③ | **隱式預測** | 新樣本夠了 → 重訓預測器 → 考過才上線 → 排名給 AI 參考 | F5、F6 |
+| ④ | **權重** | 通過檢查的例子 → QLoRA 微調地端模型 → 和原版比 → 過門檻才啟用 | F7、F8 |
+| ⑤ | **兩區橋接** | 實驗結果 → 工作紀錄；卡住的地方 → 開發區待辦；自動補資料 | F9、F10、F11 |
 
-一直在背景跑：**一致性檢查**（F13，不變式 1、2、5、6、7）。每個出口都查**機密**（F12）。
+飛輪會自動排進去跑：**一致性檢查**（F13）。它確認紀錄可以重播、考題沒有混進訓練。
+每個出口都查**客戶設計**（F12）。
 
 完整設計：[docs/flywheel-design.md](docs/flywheel-design.md)。可互動的動畫：
 [docs/presentation/architecture.html](docs/presentation/architecture.html)。
@@ -166,28 +185,30 @@ one Action API. Customer designs stay on-prem.*
 
 ![資料飛輪動畫](docs/images/flywheel.gif)
 
-1. **做**：每一次排版都是一筆可重播的 episode。
-2. **驗**：求解器、結構、邏輯 LVS 三關都過，才算數。
+1. **做**：每一次排版都是一筆工作紀錄，可以重播。
+2. **驗**：求解、結構、邏輯 LVS 都過，才算數。
 3. **學**：三層一起學。
-   - **顯式層**：「遇到 X，就做 Y」的條目。要過**精確度門檻**才會被正式採用。
-   - **隱式層**：小模型預測「這一步會變好還是變壞」。
-   - **權重層**：用驗證過的例子微調地端模型（QLoRA）。
-4. **用**：下一次的簡報、排名、模型都更好。回到 1。
+   - **顯式層**：「遇到 X，就做 Y」的條目。要過**精確度門檻**，才叫 AI 照做。
+   - **隱式層**：小模型。猜「這一步會不會成功」。
+   - **權重層**：用通過檢查的例子，微調地端模型（QLoRA）。
+4. **用**：學到的東西，交給下一次的操作者。回到 1。
+
+目標是越用越強。**現在每一段都接通了，但是還沒有證據說它已經變強。**
 
 ### 為什麼要精確度門檻？
 
-來自 KNS 研究（西洋棋實驗，地端 `qwen3:8b`）：
+來自 KNS 研究。題目是西洋棋，不是排版。模型是地端 `qwen3:8b`。
 
 | 發現 | 數字 |
 |---|---|
 | AI 會照著記憶做，不管對錯 | 教訓全錯時，解題率 38% → **4%** |
 | 標「未驗證，先檢查」也擋不住 | 只會多看一眼，不會拒絕（11%） |
-| 只看「一起出現過」不夠 | 只看次數：41–48% |
-| 加上精確度門檻 | **80–84%** |
+| 只看「一起出現過幾次」不夠（較難的題目） | 41–48% |
+| 加上精確度門檻（同樣的題目） | **80–84%** |
 
-所以平台規定：一條條目要**被驗證至少 5 次**，而且 **Wilson 下界 ≥ 0.8**，才會變成「已驗證」。
-**目前 0 條通過**：大約要連續 16 次成功才夠，資料還在累積。
-來源：KNS 專案 README（內部研究）、[docs/status-20261225.md](docs/status-20261225.md)。
+所以平台規定：一個做法要**重播至少 5 次**，而且保守估計的成功率（Wilson 下界）**≥ 0.8**，才叫 AI 照做。
+大約要連續成功 16 次。**目前 0 條通過。**
+來源：KNS 專案 README（內部研究）。
 
 ---
 
@@ -195,47 +216,50 @@ one Action API. Customer designs stay on-prem.*
 
 | | 以前 | 現在 |
 |---|---|---|
-| 🧑‍💻 誰能用 | 會改引擎程式碼的人 | 會上傳檔案的人就能用 |
+| 🧑‍💻 誰能用 | 會用命令列、會改設定檔的人 | 會上傳檔案的人 |
 | ✅ 結果可信嗎 | 自己看圖 | 三個自動檢查，每一步都留紀錄 |
-| 📚 經驗 | 在某人腦袋裡 | 變成有證據的知識條目，可查、可重播 |
-| 🤖 AI | 會照錯的記憶做 | 沒過精確度門檻的動作條目，不放進 AI 的簡報 |
-| 🔒 機密 | 靠人記得 | 每個出口都檢查，機密不上雲、不匯出 |
-| 🔌 整合 | 只有一個 GUI | MCP、A2A、AG-UI、REST 都能接 |
-| 🌙 運算 | 白天跑長實驗卡住開發 | 長工作排進 19:00 後的夜間佇列 |
+| 📚 經驗 | 在某人腦袋裡 | 有證據的知識條目，可以查 |
+| 🤖 AI | 會照著錯的記憶做 | 沒過門檻的做法，不叫 AI 照做 |
+| 🔒 客戶設計 | 靠人記得 | 每個出口自動檢查，不上雲、不匯出 |
+| 🔌 接別的系統 | 只有命令列和桌面程式 | MCP、A2A、AG-UI、REST |
+| 🌙 長時間的工作 | 白天跑，卡住開發 | 排進晚上的夜間佇列 |
+
+還沒有量過「省下多少時間」，所以這裡不寫。
 
 ---
 
 ## 📊 現在的數字
 
-來自平台資料庫（`data/platform/episodes.sqlite`，2026-12-25 的副本）：
+從平台資料庫的複本數的，**2026-12-26 09:12**。重數一次：`docs/presentation/build/count_facts.py`。
 
 | 項目 | 數量 |
 |---|---|
-| 工作紀錄（episode） | **270**（人 95、雲端 AI 76、地端 AI 75、自動探索 21、重播 3） |
-| 動作與事件 | 1,346 |
-| 求解次數 | 662 |
-| 解出版面（OPTIMAL／FEASIBLE） | 447 |
-| 全部檢查都通過 | 398 |
-| 製程 × cell | 9 種製程、48 種 cell |
-| 知識條目 | 161（指名動作的 119、心得 42） |
-| 通過精確度門檻的條目 | **0**（最高的下界是 0.60：`in-0001`，10 次對 9 次） |
-| 案例／規則／wiki 頁 | 153／63／26 |
-| 預測器 | 7 個版本；換成「沒看過的 episode」來考，排序準確率 0.62 |
-| 一次真實求解（INV_X1） | 分數 1021，三個檢查全過（經 AG-UI＋qwen3:8b，也經實驗區橋接） |
+| 工作紀錄 | **855**（程式重播測試 512、地端 AI 151、人 95、雲端 AI 76、自動探索 21） |
+| 求解 | 1,459 次 |
+| 有解 | 886 次 |
+| 三個檢查都通過 | **743 次** |
+| 製程、cell | 9 種製程、48 種 cell |
+| 知識條目 | 177 條（寫明動作的 128 條、心得 49 條） |
+| 通過精確度門檻的條目 | **0 條** |
 
-### 誠實說明：門檻在做事
+有解但沒通過的 143 次：103 次只排了位置、還沒接線；37 次放寬了規則，不算合格；3 次結構檢查沒過。
 
-* **精確度門檻還沒放行任何條目。** 動作條目最多只有 3 次證據（`pb-0062` 鏡像翻轉，3 次全對）。
-  3 次全對的 Wilson 下界只有 0.44，離 0.8 還遠；大約要連續 16 次成功才夠。
-  要靠夜間佇列和自動探索累積資料。
-* **預測器的門檻抓到一個高估。** 舊版預測器報告的排序準確率是 0.81，
-  但那是同一個 episode 的資料同時出現在訓練和測試裡（洩漏）。
-  改用沒看過的 episode 來考，只有 **0.62**。新訓練的候選版本 v8 只有 0.38，**被門檻擋下**，繼續用原本的版本。
-* 所以現在 AI 的簡報裡，**沒有任何「照著做」的動作條目**。它只會看到「不要做」的條目（AVOID）、
-  相似案例，和最多 2 條標明「未驗證」的心得。
+### 老實說：哪些有用，哪些還不知道
 
-來源：資料庫副本（playbook 的 `fired / correct / precision_lb`）；預測器門檻的結果來自 2026-12-25
-隱式層的 gate 執行。
+* **門檻有在擋。** 系統把從紀錄裡整理出來的做法，拿去重播。到 12-26 一共 398 次。
+  8 次變好，380 次沒有變化，10 次變差。所以目前 0 條通過。
+* **預測器會猜「解不解得出來」。** 沒看過的 27 題，猜對 26 題。每題都猜「可以」，只會對 19 題。
+  「哪一步比較好」：資料還太少，不能下結論。
+* **微調模型還沒有比原版好。** 14 題裡，v2 過 12 題，原版也過 12 題。沒有過門檻，所以繼續用原版 `qwen3:8b`。
+  訓練流程走得通，缺的是更多、更好的資料。
+* **我們自己也算錯過。** 微調模型的分數本來算錯，12-25 晚上放行了，隔天重新評分才撤下來。
+  標成「不要做」的規則本來有 10 條，其中 9 條是判錯的。
+  因為每一步都有紀錄，12-26 都找出來修好了。判斷規則：[設計文件第 11 節](docs/flywheel-design.md)。
+* **實驗 1 還不能下結論。** 13 題裡，沒有知識的 AI 過 11 題。有知識的兩組，過 13 題和 11 題。
+  但是兩組拿到的知識其實一樣，也差 2 題，所以多對的 2 題可能只是運氣。
+  「有門檻」和「沒門檻」的比較要重跑。
+  報告：[docs/experiments/exp1-report.md](docs/experiments/exp1-report.md)。
+* **大的 cell 還很難。** 在限制最多的 2M0 製程上，46 顆只過了 19 顆。
 
 ---
 
@@ -267,7 +291,7 @@ apps/web/                網頁：6 個站＋進階頁
 scripts/                 start.ps1（安裝／啟動）、stop.ps1（停止）、night-queue.ps1（19:00 後的長工作）
 examples/try-me/         丟丟看：5 個電路檔
 examples/agents/         MCP、A2A、AG-UI 範例
-docs/                    設計、手冊、簡報、動畫
+docs/                    設計、手冊、投影片、動畫
 knowledge-native/        知識原生框架規範
 tools/                   製程 IR、立體圖、規則代數
 data/                    本機資料（不進 git）
@@ -289,7 +313,7 @@ data/                    本機資料（不進 git）
 | 埠被占用 | 網頁用 5180、API 用 8000。已經有程式在用時，腳本不會重開，直接用它。如果那不是本平台，先關掉它，再啟動一次。 |
 | 第 5 站沒有 GDS／LEF | 正常。引擎現在還不會產生這兩種檔，頁面會顯示「這次沒有」。 |
 | DRC 顯示「未設定」 | 正常。DRC 還沒接，要另外提供 KLayout deck（`CELLGEN_DRC_DECK`）。 |
-| 我的電路會被傳到雲端嗎？ | 不會。上傳時勾「客戶設計」就只在本機用；雲端 AI、A2A、匯出都拿不到。 |
+| 我的電路會被傳到雲端嗎？ | 上傳時預設就勾「客戶設計」。勾著就只在本機用；雲端 AI、A2A、匯出都拿不到。 |
 | 版面每次長得不一樣 | 正常。分數相同，幾何可能不同。見 [docs/solve-reproducibility.md](docs/solve-reproducibility.md)。 |
 
 ---
@@ -303,8 +327,9 @@ data/                    本機資料（不進 git）
 | [docs/platform-runbook.md](docs/platform-runbook.md) | 啟動、環境變數、夜間佇列 |
 | [docs/engine-and-api.md](docs/engine-and-api.md) | 引擎與 API 細節（舊版 README 內容） |
 | [docs/user-guide.md](docs/user-guide.md) | 每一頁的操作說明 |
-| [docs/status-20261225.md](docs/status-20261225.md) | 今天的現況與缺口 |
-| [docs/presentation/](docs/presentation/) | 簡報（`cellgen-intro.pptx`）、架構與飛輪動畫 |
+| [docs/status-20261225.md](docs/status-20261225.md) | 12-25 的現況與缺口 |
+| [docs/presentation/](docs/presentation/) | 介紹投影片（`cellgen-intro.pptx`）、架構與飛輪動畫、每個數字的來源 |
+| [docs/presentation/talk-guide.md](docs/presentation/talk-guide.md) | 上台怎麼講：5 分鐘版、10 分鐘版、Demo 步驟、評審可能會問什麼 |
 | [knowledge-native/](knowledge-native/) | 知識原生框架規範 |
 
 ---
@@ -313,10 +338,15 @@ data/                    本機資料（不進 git）
 
 - **What:** a standard-cell place-and-route platform built around one Action API. Every operation —
   by a person, a local LLM (Ollama `qwen3:8b`), a cloud agent over MCP/A2A, or an automatic explorer —
-  is a replayable episode, checked by three verifiers (solver, structure, logic LVS).
-- **Flywheel:** verified episodes feed three tiers: explicit knowledge entries (admitted only through a
-  precision gate: support ≥ 5 and Wilson lower bound ≥ 0.8, following the KNS findings; none has passed yet), an implicit
-  effect predictor (promoted only if not worse than the current one), and QLoRA weights for the local model.
+  is a replayable episode with three checks (solver, structure, logic LVS). Structure and LVS are written
+  separately from the solver.
+- **Flywheel:** checked episodes feed three tiers: explicit knowledge entries (used as instructions only past a
+  precision gate: at least 5 replays and a Wilson lower bound ≥ 0.8; none has passed yet), an implicit effect
+  predictor (26 of 27 unseen steps right on "will this solve?"; ranking moves is still unproven), and QLoRA
+  weights for the local model (v2 was no better than the base model, so the gate kept the base model).
+  Every stage is connected; there is no evidence yet that the loop improves results.
+- **Not done yet:** GDS/LEF output, DRC, and a valid gated-versus-ungated experiment.
 - **Try it:** `.\scripts\start.ps1 -Install`, then `.\scripts\start.ps1`, open http://localhost:5180 and
   drop a file from `examples/try-me/` into station 1.
-- **On-prem:** confidential designs never reach cloud models, untrusted A2A callers, or exports.
+- **On-prem:** designs marked confidential (the default on upload) never reach cloud models, untrusted A2A
+  callers, or exports.

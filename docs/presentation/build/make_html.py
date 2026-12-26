@@ -1,7 +1,7 @@
 """Build docs/presentation/architecture.html and flywheel.html.
 
 Both are self-contained (inline SVG + SMIL, fonts embedded as base64).
-Every animation runs on one 12-second clock, so make_gifs.js can pause the
+Every animation runs on one 12-second clock, so capture_frames.js can pause the
 SVG and seek frame by frame (svg.setCurrentTime) for a deterministic GIF.
 
     python docs/presentation/build/make_html.py
@@ -24,6 +24,7 @@ BRAND, BRAND_DARK, BRAND_TINT = "#9a3f22", "#7b311a", "#f6e4d9"
 OK, OK_TINT, BAD, BAD_TINT = "#23603a", "#e0efe3", "#a1271c", "#f8e0dc"
 WARN, WARN_TINT, INFO, INFO_TINT = "#774d00", "#f7ead0", "#1c5a80", "#e0ecf4"
 M1, M2, DIFF, M0 = "#2a8bb0", "#b2467e", "#3f8758", "#b27716"
+WIRE = "#8b857a"  # arrows: dark enough for a projector (3.4:1 on the paper colour)
 
 
 def font_face() -> str:
@@ -83,7 +84,7 @@ def box(x, y, w, h, title, sub, *, fill=CARD, stroke=LINE, tcolor=TEXT, scolor=S
             f'<text x="{x + 22}" y="{ty + 30}" font-size="{ssize}" fill="{scolor}">{sub}</text>')
 
 
-def arrow_path(d: str, color=LINE, dash=False, width=4) -> str:
+def arrow_path(d: str, color=WIRE, dash=False, width=4) -> str:
     da = ' stroke-dasharray="10 9"' if dash else ""
     return (f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{width}" stroke-linecap="round" '
             f'stroke-linejoin="round"{da} marker-end="url(#ah)"/>')
@@ -149,7 +150,7 @@ if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {{ svg.setCur
 
 DEFS = f"""<defs>
 <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-<path d="M0,0 L10,5 L0,10 z" fill="{LINE}"/></marker>
+<path d="M0,0 L10,5 L0,10 z" fill="{WIRE}"/></marker>
 <marker id="ahb" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
 <path d="M0,0 L10,5 L0,10 z" fill="{BRAND}"/></marker>
 <filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="5"
@@ -160,44 +161,44 @@ DEFS = f"""<defs>
 # ---------------------------------------------------------------- architecture
 def architecture() -> str:
     s = [f'<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" '
-         f'aria-label="CellGen 平台架構：開發區、實驗區經 Action API 求解與驗證，記成 episode，'
+         f'aria-label="CellGen 平台架構：開發區、實驗區經 Action API 求解與檢查，記成工作紀錄，'
          f'再由顯式、隱式、權重三層學習，回到操作者">', DEFS,
          f'<rect width="1280" height="720" fill="{PAPER}"/>',
          f'<text x="40" y="62" font-size="36" font-weight="700" fill="{TEXT}">平台架構</text>',
          f'<text x="40" y="94" font-size="18" fill="{SOFT}">Architecture · 一條路進，三層學</text>']
 
     # --- static arrows (drawn under boxes)
-    P_DEV_EXP = "M 520 135 L 580 135"
-    P_EXP_API = "M 690 185 L 690 228 L 440 228 L 440 288"
-    P_OP_API = "M 250 370 L 320 370"
-    P_API_VER = "M 560 370 L 630 370"
-    P_VER_EP = "M 880 370 L 950 370"
-    P_EP_EXP = "M 1080 440 L 1080 490 L 470 490 L 470 528"
-    P_EP_IMP = "M 1080 440 L 1080 490 L 770 490 L 770 528"
-    P_EP_W = "M 1080 440 L 1080 528"
-    P_BACK = "M 330 590 L 145 590 L 145 470"
-    P_GAP = "M 1100 298 L 1100 40 L 420 40 L 420 78"
+    P_DEV_EXP = "M 580 135 L 630 135"
+    P_EXP_API = "M 760 190 L 760 240 L 440 240 L 440 288"
+    P_OP_API = "M 250 370 L 310 370"
+    P_API_VER = "M 560 370 L 620 370"
+    P_VER_EP = "M 880 370 L 940 370"
+    P_EP_EXP = "M 1080 440 L 1080 490 L 470 490 L 470 518"
+    P_EP_IMP = "M 1080 440 L 1080 490 L 770 490 L 770 518"
+    P_EP_W = "M 1080 440 L 1080 518"
+    P_BACK = "M 330 590 L 145 590 L 145 482"
+    P_GAP = "M 1100 298 L 1100 46 L 460 46 L 460 74"
     for d in (P_DEV_EXP, P_EXP_API, P_OP_API, P_API_VER, P_VER_EP):
         s.append(arrow_path(d))
-    s.append(arrow_path("M 1080 440 L 1080 490 L 470 490 L 470 528"))
-    s.append(arrow_path("M 770 490 L 770 528"))
-    s.append(arrow_path("M 1080 490 L 1080 528"))
+    s.append(arrow_path("M 1080 440 L 1080 490 L 470 490 L 470 518"))
+    s.append(arrow_path("M 770 490 L 770 518"))
+    s.append(arrow_path("M 1080 490 L 1080 518"))
     s.append(arrow_path(P_BACK, color=BRAND, width=5).replace('url(#ah)', 'url(#ahb)'))
     s.append(arrow_path(P_GAP, dash=True, width=3))
-    s.append(f'<text x="640" y="30" font-size="16" fill="{SOFT}" text-anchor="middle">'
-             f'知識缺口、卡住的 cell → 開發區待辦（F10）</text>')
-    s.append(f'<text x="162" y="528" font-size="17" fill="{BRAND}" font-weight="700">下一次的簡報、</text>'
+    s.append(f'<text x="780" y="34" font-size="18" fill="{SOFT}" text-anchor="middle">'
+             f'卡住的 cell → 變成開發區的待辦</text>')
+    s.append(f'<text x="162" y="528" font-size="17" fill="{BRAND}" font-weight="700">下一次的提示、</text>'
              f'<text x="162" y="552" font-size="17" fill="{BRAND}" font-weight="700">排名、模型</text>')
 
     # --- boxes
     s.append(f'<g filter="url(#sh)">')
-    s.append(box(300, 80, 220, 110, "開發區", "Dev zone · 沙盒＋opencode"))
-    s.append(box(580, 80, 220, 110, "實驗區", "Experiment · 批次求解"))
+    s.append(box(340, 80, 240, 110, "開發區", "Dev zone · 寫新規則"))
+    s.append(box(640, 80, 240, 110, "實驗區", "Experiment · 批次求解"))
     # operators
     s.append(f'<rect x="30" y="270" width="220" height="200" rx="18" fill="{CARD}" stroke="{LINE}" stroke-width="2"/>')
     s.append(f'<text x="52" y="310" font-size="30" font-weight="700" fill="{TEXT}">操作者</text>')
     s.append(f'<text x="52" y="336" font-size="16" fill="{SOFT}">Operators</text>')
-    for i, (lab, col) in enumerate([("人", BRAND), ("地端 AI", OK), ("雲端 AI（MCP／A2A）", INFO), ("自動探索", M0)]):
+    for i, (lab, col) in enumerate([("人", BRAND), ("地端 AI", OK), ("雲端 AI、agent", INFO), ("自動探索", M0)]):
         y = 368 + i * 26
         s.append(f'<circle cx="60" cy="{y - 6}" r="7" fill="{col}"/>'
                  f'<text x="76" y="{y}" font-size="18" fill="{TEXT}">{lab}</text>')
@@ -205,27 +206,25 @@ def architecture() -> str:
     s.append(f'<rect x="320" y="300" width="240" height="140" rx="18" fill="{BRAND}" stroke="{BRAND_DARK}" stroke-width="2"/>')
     s.append(f'<text x="344" y="350" font-size="32" font-weight="700" fill="#fff">Action API</text>')
     s.append(f'<text x="344" y="382" font-size="18" fill="#fbe9df">唯一的入口</text>')
-    s.append(f'<text x="344" y="408" font-size="16" fill="#fbe9df">One door for everyone</text>')
+    s.append(f'<text x="344" y="408" font-size="17" fill="#fbe9df">網頁、MCP、A2A、AG-UI</text>')
     # Verify
     s.append(f'<rect x="630" y="300" width="250" height="140" rx="18" fill="{CARD}" stroke="{LINE}" stroke-width="2"/>')
-    s.append(f'<text x="652" y="340" font-size="30" font-weight="700" fill="{TEXT}">求解＋驗證</text>')
-    s.append(f'<text x="652" y="364" font-size="16" fill="{SOFT}">Solve · verify</text>')
-    for i, lab in enumerate(["求解", "結構", "邏輯 LVS"]):
-        x = 652 + i * 74
-        s.append(f'<rect x="{x}" y="380" width="66" height="40" rx="10" fill="{PAPER}" stroke="{LINE_SOFT}"/>')
-        s.append(f'<text x="{x + 33}" y="406" font-size="{16 if i < 2 else 13}" text-anchor="middle" fill="{SOFT}">{lab}</text>')
+    s.append(f'<text x="652" y="340" font-size="30" font-weight="700" fill="{TEXT}">求解＋檢查</text>')
+    s.append(f'<text x="652" y="364" font-size="16" fill="{SOFT}">Solve · three checks</text>')
+    for i, (lab, x, w) in enumerate([("求解", 640, 62), ("結構", 708, 62), ("邏輯 LVS", 776, 96)]):
+        s.append(f'<rect x="{x}" y="380" width="{w}" height="40" rx="10" fill="{PAPER}" stroke="{LINE_SOFT}"/>')
+        s.append(f'<text x="{x + w / 2}" y="406" font-size="16" text-anchor="middle" fill="{SOFT}">{lab}</text>')
         tick_t = 3.0 + i * 0.45
         s.append(f'<g opacity="0">{appear(tick_t, 11.4)}'
-                 f'<rect x="{x}" y="380" width="66" height="40" rx="10" fill="{OK_TINT}" stroke="{OK}" stroke-width="2"/>'
-                 f'<text x="{x + 33}" y="406" font-size="{16 if i < 2 else 13}" text-anchor="middle" fill="{OK}" '
-                 f'font-weight="700">✓ {lab}</text></g>')
+                 f'<rect x="{x}" y="380" width="{w}" height="40" rx="10" fill="{OK_TINT}" stroke="{OK}" stroke-width="2"/>'
+                 f'<text x="{x + w / 2}" y="406" font-size="16" text-anchor="middle" fill="{OK}" '
+                 f'font-weight="700">✓{lab}</text></g>')
     # Episode
     s.append(box(950, 300, 270, 140, "工作紀錄", "Episode · 可重播", ty=344))
-    s.append(f'<text x="972" y="404" font-size="16" fill="{SOFT}">每一步都寫進去，不能改</text>')
-    s.append(f'<text x="972" y="426" font-size="14" fill="{SOFT}">append-only events</text>')
+    s.append(f'<text x="972" y="410" font-size="18" fill="{SOFT}">每一步都寫進去，不能改</text>')
     # three tiers
-    tiers = [(330, "顯式層", "知識條目＋精確度門檻", "Explicit · lessons", M1),
-             (630, "隱式層", "預測器：好還是壞", "Implicit · predictor", DIFF),
+    tiers = [(330, "顯式層", "知識條目，要過門檻", "Explicit · lessons", M1),
+             (630, "隱式層", "預測器：猜會不會成功", "Implicit · predictor", DIFF),
              (930, "權重層", "QLoRA 微調地端模型", "Weights · fine-tune", M2)]
     for x, t, d, en, col in tiers:
         s.append(f'<rect x="{x}" y="528" width="{280 if x < 930 else 290}" height="110" rx="18" fill="{CARD}" '
@@ -233,11 +232,11 @@ def architecture() -> str:
         s.append(f'<circle cx="{x + 34}" cy="566" r="14" fill="{col}"/>')
         s.append(f'<text x="{x + 58}" y="576" font-size="28" font-weight="700" fill="{TEXT}">{t}</text>')
         s.append(f'<text x="{x + 22}" y="604" font-size="18" fill="{TEXT}">{d}</text>')
-        s.append(f'<text x="{x + 22}" y="626" font-size="15" fill="{SOFT}">{en}</text>')
+        s.append(f'<text x="{x + 22}" y="626" font-size="16" fill="{SOFT}">{en}</text>')
     s.append('</g>')
 
     # --- glows (box lights up when data arrives)
-    s += [glow(300, 80, 220, 110, 0.2, 1.4), glow(580, 80, 220, 110, 0.9, 2.0),
+    s += [glow(340, 80, 240, 110, 0.2, 1.4), glow(640, 80, 240, 110, 0.9, 2.0),
           glow(30, 270, 220, 200, 0.0, 1.2),
           glow(320, 300, 240, 140, 1.6, 2.6, color=BRAND_DARK),
           glow(630, 300, 250, 140, 2.6, 4.6, color=OK),
@@ -248,7 +247,7 @@ def architecture() -> str:
     # gate badge on the explicit tier
     s.append(f'<g opacity="0">{appear(7.6, 11.4)}<rect x="478" y="538" width="120" height="30" rx="15" fill="{OK_TINT}" '
              f'stroke="{OK}"/><text x="538" y="559" font-size="15" text-anchor="middle" fill="{OK}" '
-             f'font-weight="700">✓ 過門檻才收</text></g>')
+             f'font-weight="700">✓ 過門檻才用</text></g>')
 
     # --- moving data
     s += [dot(P_DEV_EXP, 0.2, 0.9, M0), dot(P_EXP_API, 0.9, 1.7, M0),
@@ -261,7 +260,7 @@ def architecture() -> str:
 
     # --- step captions
     s += [caption("1", "人或 AI 送出一個動作；實驗區也從同一個入口進來", "Every operator — and the experiment zone — goes through one Action API", 0.0, 1.7),
-          caption("2", "求解，再做三個檢查：求解、結構、邏輯 LVS", "Solve, then three independent checks", 2.1, 4.2),
+          caption("2", "求解，再做三個檢查：求解、結構、邏輯 LVS", "Solve, then three checks: solver, structure, logic LVS", 2.1, 4.2),
           caption("3", "每一步都記成工作紀錄，可以重播", "Every step becomes a replayable episode", 4.6, 5.8),
           caption("4", "三層一起學：知識條目、預測器、微調模型", "Three tiers learn: lessons, predictor, weights", 6.2, 8.8),
           caption("5", "學到的東西交給下一次的操作者；缺口回到開發區", "What was learned goes back to the operators; gaps go to the dev zone", 9.2, 11.5)]
@@ -291,8 +290,8 @@ def flywheel() -> str:
              f'stroke-dasharray="{circ * 0.10:.1f} {circ:.1f}" transform="rotate(-90 {cx} {cy})" opacity="0.85">'
              f'<animate attributeName="stroke-dashoffset" dur="{T}s" repeatCount="indefinite" '
              f'values="{circ * 0.05:.1f};{-circ * 0.95:.1f}"/></circle>')
-    s.append(f'<text x="{cx}" y="{cy - 10}" text-anchor="middle" font-size="32" font-weight="700" fill="{TEXT}">越用越強</text>')
-    s.append(f'<text x="{cx}" y="{cy + 22}" text-anchor="middle" font-size="17" fill="{SOFT}">gets better with use</text>')
+    s.append(f'<text x="{cx}" y="{cy - 10}" text-anchor="middle" font-size="30" font-weight="700" fill="{TEXT}">目標：越用越強</text>')
+    s.append(f'<text x="{cx}" y="{cy + 22}" text-anchor="middle" font-size="17" fill="{SOFT}">the goal: better with use</text>')
     # traveller on the ring
     ring = f"M {cx} {cy - R} A {R} {R} 0 1 1 {cx - 0.01} {cy - R}"
     s.append(f'<circle r="12" fill="{BRAND}" stroke="{CARD}" stroke-width="3">'
@@ -301,7 +300,7 @@ def flywheel() -> str:
         (0, "做", "操作", "Operate", ["人、地端 AI、雲端 AI"], BRAND, 0.0),
         (90, "驗", "驗證", "Verify", ["求解、結構、邏輯 LVS"], OK, 3.0),
         (180, "學", "學習", "Learn", ["條目、預測器、權重"], M1, 6.0),
-        (270, "用", "使用", "Use", ["簡報附編號、排名"], INFO, 9.0),
+        (270, "用", "使用", "Use", ["給 AI 的提示、排名"], INFO, 9.0),
     ]
     for ang, ch, lab, en, lines, col, t in nodes:
         a = math.radians(ang)
@@ -310,7 +309,7 @@ def flywheel() -> str:
         s.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="66" fill="none" stroke="{col}" stroke-width="5" opacity="0">'
                  f'{fade(t + 0.01, t + 1.6)}</circle>')
         s.append(f'<text x="{x:.1f}" y="{y + 4:.1f}" text-anchor="middle" font-size="40" font-weight="700" fill="{col}">{ch}</text>')
-        s.append(f'<text x="{x:.1f}" y="{y + 30:.1f}" text-anchor="middle" font-size="14" fill="{SOFT}">{en}</text>')
+        s.append(f'<text x="{x:.1f}" y="{y + 30:.1f}" text-anchor="middle" font-size="15" fill="{SOFT}">{en}</text>')
         # label outside the ring
         if ang == 0:
             lx, ly, anc = x + 74, y - 8, "start"
@@ -320,6 +319,8 @@ def flywheel() -> str:
             lx, ly, anc = x + 74, y + 4, "start"
         else:
             lx, ly, anc = x - 6, y + 92, "middle"
+        if anc == "middle":  # these two labels sit on the ring: put paper behind them
+            s.append(f'<rect x="{lx - 86:.1f}" y="{ly - 24:.1f}" width="172" height="58" rx="12" fill="{PAPER}"/>')
         s.append(f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="{anc}" font-size="20" font-weight="700" fill="{TEXT}">{lab}</text>')
         s.append(f'<text x="{lx:.1f}" y="{ly + 24:.1f}" text-anchor="{anc}" font-size="16" fill="{SOFT}">{lines[0]}</text>')
 
@@ -328,15 +329,15 @@ def flywheel() -> str:
     s.append(f'<g filter="url(#sh)"><rect x="{px}" y="{py}" width="{pw}" height="{ph}" rx="20" fill="{CARD}" stroke="{LINE}" stroke-width="2"/></g>')
     s.append(f'<text x="{px + 28}" y="{py + 48}" font-size="28" font-weight="700" fill="{TEXT}">精確度門檻</text>')
     s.append(f'<text x="{px + 190}" y="{py + 48}" font-size="17" fill="{SOFT}">Precision gate（來自 KNS）</text>')
-    s.append(f'<text x="{px + 28}" y="{py + 80}" font-size="18" fill="{TEXT}">條目指名的動作，拿去驗證器重播。</text>')
+    s.append(f'<text x="{px + 28}" y="{py + 80}" font-size="18" fill="{TEXT}">把條目寫的動作，拿去重播、再檢查。</text>')
     s.append(f'<text x="{px + 28}" y="{py + 106}" font-size="18" fill="{TEXT}">'
-             f'至少 <tspan font-weight="700" fill="{BRAND}">5 次</tspan>，而且 Wilson 下界 '
-             f'<tspan font-weight="700" fill="{BRAND}">≥ 0.8</tspan>，才收。目前 0 條通過。</text>')
+             f'至少 <tspan font-weight="700" fill="{BRAND}">5 次</tspan>，而且保守估計（Wilson 下界）'
+             f'<tspan font-weight="700" fill="{BRAND}">≥ 0.8</tspan>，才叫 AI 照做。</text>')
 
     cases = [  # (title, sub, correct, fired, verdict, colour, tint, t0, t1, note)
         ("pb-0062　鏡像翻轉", "平台資料（真實）", 3, 3, "還不夠 → 留在候選", WARN, WARN_TINT, 0.0, 4.0, "證據太少"),
-        ("連續 16 次都對", "示意（KNS：約 16 次才夠）", 16, 16, "通過 → 已驗證，放進簡報", OK, OK_TINT, 4.0, 8.0, ""),
-        ("5 次只對 2 次", "示意（公式計算）", 2, 5, "擋下 → 不給 AI 看", BAD, BAD_TINT, 8.0, 12.0, ""),
+        ("連續 16 次都對", "示意（KNS：約 16 次才夠）", 16, 16, "通過 → 寫進給 AI 的提示", OK, OK_TINT, 4.0, 8.0, ""),
+        ("5 次只對 2 次", "示意（公式計算）", 2, 5, "擋下 → 不叫 AI 照做", BAD, BAD_TINT, 8.0, 12.0, ""),
     ]
     gx, gy = px + 28, py + 136
     bar_w = 400
@@ -365,7 +366,7 @@ def flywheel() -> str:
                  f'{"✓ 夠" if ok_support else "✗ 不到 5"}</text></g>')
         # lower bound bar
         by = sy + 30
-        g.append(f'<text x="{gx}" y="{by + 18}" font-size="18" fill="{TEXT}">下界</text>')
+        g.append(f'<text x="{gx}" y="{by + 18}" font-size="18" fill="{TEXT}">保守估計</text>')
         g.append(f'<rect x="{gx + 130}" y="{by}" width="{bar_w}" height="24" rx="12" fill="{LINE_SOFT}"/>')
         w = max(lb * bar_w, 6)
         g.append(f'<rect x="{gx + 130}" y="{by}" width="6" height="24" rx="12" fill="{col}">'
@@ -396,8 +397,8 @@ def flywheel() -> str:
         s.append(f'<rect x="{px + 170}" y="{y + 2}" width="{3.4 * hi:.0f}" height="22" rx="11" fill="{col}" opacity="0.9"/>')
         lab2 = f"{lo}%" if lo == hi else f"{lo}–{hi}%"
         s.append(f'<text x="{px + 178 + 3.4 * hi:.0f}" y="{y + 19}" font-size="17" font-weight="700" fill="{col}">{lab2}</text>')
-    s.append(f'<text x="{px + 28}" y="{py + ph - 14}" font-size="13" fill="{SOFT}">'
-             f'解題率，較難的題目（rating 1400–1800）。來源：KNS README、docs/status-20261225.md</text>')
+    s.append(f'<text x="{px + 28}" y="{py + ph - 14}" font-size="15" fill="{SOFT}">'
+             f'西洋棋的解題率，較難的題目。不是排版的結果。來源：KNS README</text>')
     s.append("</svg>")
     return "\n".join(s)
 
@@ -405,10 +406,10 @@ def flywheel() -> str:
 def main() -> None:
     (OUT / "architecture.html").write_text(
         page("CellGen 平台架構（動畫）", architecture(),
-             "資料從開發區、實驗區經 Action API 求解、驗證，再回到操作者。"), encoding="utf-8")
+             "動作經過 Action API，求解、檢查、記錄、學習，再回到操作者。"), encoding="utf-8")
     (OUT / "flywheel.html").write_text(
         page("CellGen 資料飛輪（動畫）", flywheel(),
-             "做 → 驗 → 學 → 用。條目要過精確度門檻才會被 AI 看到。"), encoding="utf-8")
+             "做 → 驗 → 學 → 用。做法要過精確度門檻，才叫 AI 照做。"), encoding="utf-8")
     print("wrote", OUT / "architecture.html", OUT / "flywheel.html")
 
 

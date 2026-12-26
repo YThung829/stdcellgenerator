@@ -1,6 +1,7 @@
 # CellGenerator Studio 使用者指南
 
-適用版本：分支 `claude/agent-native-platform`（2026-12-18）
+適用版本：分支 `claude/agent-native-platform`（2026-12-26）
+第一次用？先看 [README](../README.md)，再把 [examples/try-me](../examples/try-me/) 的檔案丟進第 1 站。這份是給想深入的人。
 系統架構圖（含各模組完成度與待辦）：[platform-architecture.svg](platform-architecture.svg)
 設計理由與情境：[platform-system-analysis.md](platform-system-analysis.md)　啟動細節：[platform-runbook.md](platform-runbook.md)
 
@@ -53,7 +54,7 @@ CellGenerator 用 CP-SAT（SMTCellUCSD 2.0 引擎）同時解 standard cell 的�
 | **Action（動作）** | 對求解設定的一次操作，例如 `solve_full`、`fix_instances`、`set_objective_weights`。全部 22 個，見 [§7.3](#73-動作清單)。所有操作者都只能用這些動作。 |
 | **ModelConfig（模型設定）** | 引擎每次求解都是重新建模，所以「目前的模型」其實是一份設定：preset、cell、成本權重、停用的規則、掛上的積木、釘住的電晶體位置。每個動作都是對這份設定的修改。 |
 | **Objective 與 Score** | Objective 是 solver 自己回報的成本，會被權重旋鈕改變（把 `via_cost` 設成 0，objective 就「變好」）。**Score** 是把同一份版面用架構的參考成本重新計價，旋鈕改不動它。平台的「最佳分數」、評估、獎勵一律看 score。**注意 API 的欄位名稱**：結果裡的 `objective` 就是 score，solver 自己的數字叫 `solver_objective`。 |
-| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`，用 `relax_rule` 或用 `set_solver_option` 放寬規則都算）、結構（越界、層數、同一段線兩個 net）、邏輯 LVS（`lvs`：從版面幾何重建連線，和 netlist 比對開路與短路；目前只支援 FinFET）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。只解擺放（`solve_placement_only`）的結果一定「未通過」，因為還沒繞線（`routed` 檢查），這是正常的，也不算模型缺口。 |
+| **驗證器（Verifier）** | 獨立於 solver 的檢查：solver 狀態、規則沒有被偷偷關掉（`rules_intact`，用 `relax_rule` 或用 `set_solver_option` 放寬規則都算）、結構（越界、層數、同一段線兩個 net）、邏輯 LVS（`lvs`：從版面幾何重建連線，和 netlist 比對開路與短路；支援 FinFET、CFET、QFET）、DRC（需要 deck）。**通過驗證**才算一個可用的結果。只解擺放（`solve_placement_only`）的結果一定「未通過」，因為還沒繞線（`routed` 檢查），這是正常的，也不算模型缺口。 |
 | **操作者（Operator）** | 誰做的這一步：`human`（人）、`cloud_model`（雲端老師）、`local_model`（地端 agent）、`auto_explore`（自動探索）、`replay`（重播）。 |
 | **積木（Block）** | 掛到引擎上的額外 constraint。有兩種：開發區沙盒裡用 Python 寫的 plugin，以及用「積木代數」寫成 JSON 的代數積木。 |
 | **測試集（split = test）** | 被保留下來做評估的 episode／任務。它們不會進 playbook、案例庫，也不會進訓練資料，避免 agent 先看到考題。 |
@@ -61,6 +62,14 @@ CellGenerator 用 CP-SAT（SMTCellUCSD 2.0 引擎）同時解 standard cell 的�
 ## 3. 安裝與啟動
 
 ### 3.1 一次性安裝（Windows PowerShell）
+
+最簡單：一行裝好並啟動。
+
+```powershell
+.\scripts\start.ps1 -Install
+```
+
+想自己一步一步裝：
 
 ```powershell
 uv venv --python 3.11 .venv
@@ -81,10 +90,11 @@ npm --prefix apps/web install
 ### 3.2 啟動
 
 ```powershell
-.\scripts\start-platform.ps1
+.\scripts\start.ps1
 ```
 
-然後打開 <http://localhost:5173>。這個腳本會起兩個程序：API（port 8000）和前端（port 5173）。
+腳本會等平台就緒，再自動打開 <http://localhost:5180>。它會起兩個程序：API（port 8000）和前端（port 5180）。
+停止：`.\scripts\stop.ps1`。它只停 `start.ps1` 開的程式。
 
 > 自己手動起 API 時，**一定要加 `-X utf8`**。中文 Windows 的預設編碼是 cp950，引擎輸出會解碼失敗。
 
@@ -101,7 +111,10 @@ ollama pull qwen3:8b
 
 ## 4. 介面總覽
 
-畫面最上方一排是分頁。前兩個是原本的 Studio，後四個是平台：
+打開網頁，先看到「從這裡開始」和 6 個站：放電路、選製程、開始排版、看結果、拿檔案、教系統。
+一站只做一件事，照順序走就好。
+
+想做更多，再用下面的進階頁。前兩個是原本的 Studio，後面是平台：
 
 | 分頁 | 一句話 | 主要使用者 |
 |---|---|---|
@@ -528,6 +541,7 @@ Episodes → 選一筆 → 重播並比對。
 | `CELLGEN_LLM_BASE_URL` | `http://localhost:11434/v1` | 模型端點。指向本機 Ollama 時平台會改走原生 `/api/chat`，以便設定 context 長度 |
 | `CELLGEN_AGENT_MODEL` | `qwen3:8b` | 地端 agent 的模型 |
 | `CELLGEN_LLM_NUM_CTX` | `16384` | 呼叫 Ollama 時的 context 長度。低於約 8k 時 system prompt 會被悄悄截掉 |
+| `CELLGEN_LLM_MAX_TOKENS` | `8192` | 模型一次最多回答多長。正常回答不到 3,500；沒有上限時，模型偶爾會想個不停，卡到 10 分鐘逾時 |
 | `CELLGEN_LLM_REFLECTOR` | `0` | `1`：episode 結束後跑 ACE 反思器與整理器（會用 GPU，見 9.1） |
 | `CELLGEN_REFLECTOR_ROUNDS` | `2` | 反思器自我修正的最多輪數 |
 | `CELLGEN_DEFAULT_TIME_LIMIT` | `60` | 每次求解秒數上限 |
@@ -553,7 +567,7 @@ Episodes → 選一筆 → 重播並比對。
 | 改了 `via_cost`，`solver_objective` 變好但「最佳分數」（API 的 `objective`）沒變 | 正常。score 用參考成本計價，旋鈕改不動它 |
 | 驗證一直顯示「DRC deck 未設定」 | 沒有設 `CELLGEN_DRC_DECK`。其他檢查照常運作，這一項不會假裝通過 |
 | playbook 條目一直是「候選」 | 有效次數未達門檻；多跑幾個 episode，或在 Playbook 手動升級 |
-| 頁面出現「API offline」 | API 沒在執行。重新執行 `scripts\start-platform.ps1` |
+| 頁面出現「API offline」 | API 沒在執行。重新執行 `scripts\start.ps1` |
 | `load_cell` 回錯誤「the process is fixed for this episode」 | 製程是 episode 的資源預算，不能中途換。要做另一個製程就開新的 episode |
 | 用 `set_solver_option` 改了 `MPO` 或 `m0_pin_separation` 之後驗證未通過，`rules_intact` 列出一條規則 | 這些選項會關掉或放寬設計規則，和 `relax_rule` 一樣不算數。把選項改回製程的設定 |
 | 驗證的 `lvs` 未通過，寫「open: net X is in 2 pieces」或「short」 | 版面的實際連線和 netlist 不符。solver 判為合法卻 LVS 失敗時，會記成模型缺口，請回報 |
@@ -563,7 +577,7 @@ Episodes → 選一筆 → 重播並比對。
 * 引擎在同一設定下只保證指標可重現，版面幾何可能不同；重播只比 status 與 objective。
 * `resolve_window` 只在擺放層級放開視窗；繞線每次整體重算。
 * 引擎有 GDS 輸出程式（`engine/src/cellgen/postprocess/gds_*_SH.py`），但平台還沒有在求解後呼叫它，所以 DRC 要等平台接上 GDS 輸出、加上製程 deck 才能跑。
-* LVS 是邏輯層的：從版面幾何重建連線和 netlist 比對，只支援 FinFET。上下排 source/drain 的合併與 gate cut 依引擎 GDS 輸出程式的畫法判定；在 GDS 上做實體 LVS 不在平台範圍內。
+* LVS 是邏輯層的：從版面幾何重建連線和 netlist 比對，支援 FinFET、CFET、QFET。上下排 source/drain 的合併與 gate cut 依引擎 GDS 輸出程式的畫法判定；在 GDS 上做實體 LVS 不在平台範圍內。
 * Agent Lightning 的訓練器需要 Linux／WSL2＋GPU；本機只提供 adapter 與任務匯出。
 * CFET 在改過 via 成本時無法精確分辨長 via，那一步的 score 記為空值，不亂猜。
 * 目前的測試集太簡單，評估分不出變體好壞。
